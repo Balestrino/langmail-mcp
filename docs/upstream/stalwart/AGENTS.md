@@ -73,6 +73,7 @@ re-checked against every Stalwart release through 1.1.1 in
 
 | Re-checked through | Date | Result |
 |---|---|---|
+| 1.2.2, from 1.1.1 | 2026-12-01 | **No entries retired**: no 1.2.0–1.2.2 release note satisfies a drop clause. Source read only, no live suite in the sandbox; CI's `test:stalwart` runs against 1.2.2. Byte-identical at `v1.1.1` and `v1.2.2`: `storage/dav/mod.rs`, `dav/src/common/uri.rs`, `metadata/build.rs` (mail-parser 1.0.1 → 1.0.3, `body_preview` unchanged), `cache/calcard.rs`, `groupware/src/lib.rs`, `jmap`'s `contact/mod.rs`. Differ, cited part holding: `dav/src/request.rs` (`canonical_dav_uri` call now :650), `groupware/src/cache/mod.rs` (`account_base_path` now 58-66), `scheduling/inbound.rs` (`SEQUENCE` guard now 196-207), `itip.rs` (first-UID-match lookup now 710-720), `dav/src/calendar/{mod,copy_move}.rs`, `structs_impl.rs` (`uploadTtl` still 1 h), `tasks/imip.rs`. `vcard3-email-pref-is-vcard4-syntax` still needs its live check (`calcard` moved to 1.2.2, not read) |
 
 ## Entries
 

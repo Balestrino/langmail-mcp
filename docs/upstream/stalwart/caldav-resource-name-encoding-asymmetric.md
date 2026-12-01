@@ -11,7 +11,7 @@ tags: [stalwart, caldav, calendar, encoding]
 # A resource name is percent-encoded in some hrefs and not others
 
 > **Half fixed in 1.0.0** (source read and live test, 2026-10-28). The request
-> URI is now canonicalised before lookup (`crates/dav/src/request.rs:634` →
+> URI is now canonicalised before lookup (`crates/dav/src/request.rs:650` at v1.2.2 (634 at v1.1.1) →
 > `canonical_dav_uri` in `crates/dav/src/common/uri.rs:237-249` →
 > `canonical_calcard_uri`, which percent-decodes the resource segment and
 > re-encodes it without escaping `@`), and the path index is built with the
@@ -19,7 +19,7 @@ tags: [stalwart, caldav, calendar, encoding]
 > the other spelling answers `412`, and a `MOVE` addressed by the normalized
 > spelling moves the `@`-named event. The asymmetry within one href is
 > unchanged: the account segment still goes through `RFC_3986`
-> (`account_base_path`, `crates/groupware/src/cache/mod.rs:57-65`), while the
+> (`account_base_path`, `crates/groupware/src/cache/mod.rs:58-66` at v1.2.2), while the
 > resource segment goes through `canonical_calcard_segment`
 > (`crates/common/src/storage/dav/mod.rs:155-162`), which leaves `@` raw. By
 > source read (not observed), a resource stored as `%40` before is now listed

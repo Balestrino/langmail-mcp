@@ -15,7 +15,7 @@ tags: [stalwart, calendar, itip, imip, recurrence]
 > a newer override from the attendee's copy", and `crates/groupware/src/scheduling/inbound.rs`
 > now removes a stored instance only when its `SEQUENCE` is not newer than the
 > incoming master's. `inbound.rs` is byte-identical at 1.1.0; 1.1.1 changes it only for RSVP
-> parameters and forwarded invitations, and the `SEQUENCE` guard is unchanged. Run the replay below on the pinned
+> parameters and forwarded invitations, and 1.2.2 only for the Microsoft busy status, new-instance entries and VTIMEZONE copying; the `SEQUENCE` guard is unchanged (lines 196-207 at v1.2.2). Run the replay below on the pinned
 > release, then delete this file and the test's wait.
 
 ## Observe
@@ -49,7 +49,7 @@ overrode both land` test in
 in 4 of about 16 runs on the 1.0 cutover branch: attendee A had the series
 but never the moved instance, 30 s after the organizer moved it. Main, on
 0.16.27, never failed it. 0.16 also sends iMIP through the task manager
-and the queue (`crates/services/src/task_manager/imip.rs` at `v0.16.27`, `task_manager/tasks/imip.rs` from 1.0); whether its
+and the queue (`crates/services/src/task_manager/imip.rs` at `v0.16.27`, `crates/services/src/task_manager/tasks/imip.rs` from 1.0, still one queued message per iTIP message at v1.2.2); whether its
 ingest drops the override too was not tested.
 
 ## Why it matters
