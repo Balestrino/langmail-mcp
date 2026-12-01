@@ -19,7 +19,7 @@ import {
 
 // Distinguishes per-hit "matched: X/N terms" lines from the "N message(s)
 // matched:" header.
-const MATCHED_LINE_RE = /matched: \d/
+const MATCHED_LINE_RE = /matched: \d/u
 
 const fakeDeps = (opts: {
   accountId?: string
@@ -966,12 +966,12 @@ describe('searchEmails paging', () => {
   })
 
   test('a cursor search_emails did not print is refused before any query', async () => {
-    let queried = false
+    const queries: string[] = []
     for (const cursor of ['garbage', 'v1.!!!', `v1.${Buffer.from('{"s":[]}').toString('base64url')}`]) {
       const result = await searchEmails(
         fakeDeps({
           onQuery: () => {
-            queried = true
+            queries.push(cursor)
           },
         }),
         { args: { ...receipts, cursor }, token: 'tok' }
@@ -979,7 +979,7 @@ describe('searchEmails paging', () => {
       expect(result.isError).toBe(true)
       expect(result.content[0]?.text).toContain('Pass the cursor exactly as the result printed it')
     }
-    expect(queried).toBe(false)
+    expect(queries).toEqual([])
   })
 
   test('a cursor carrying many ids from one second still passes the input schema', () => {

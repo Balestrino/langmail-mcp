@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { createLocalMailRuleInput, createMailRule, createMailRuleInput } from './create-mail-rule.ts'
 import { fakeDeps, githubRule, NOW } from './mail-rule-test-fixtures.ts'
 
-const RULE_ID_RE = /^rule-[0-9a-f]{8}$/
+const RULE_ID_RE = /^rule-[0-9a-f]{8}$/u
 
 const args = {
   actions: [{ type: 'archive' as const }, { tag: 'GitHub', type: 'addTag' as const }],

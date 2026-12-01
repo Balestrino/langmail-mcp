@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 
 import { hashEmail } from './hash'
 
-const TWELVE_HEX_CHARS = /^[0-9a-f]{12}$/
+const TWELVE_HEX_CHARS = /^[0-9a-f]{12}$/u
 
 // hashEmail is the PII-redaction primitive every service reaches for before an
 // address (or any other identifying token) reaches a log line, so its contract

@@ -7,11 +7,6 @@
 // See spec/02-mcp.md for the design; spec/03 §MCP RS auth model for
 // why we trust /auth/userinfo rather than verifying JWTs locally.
 
-import { initErrorTracking } from './logger/error-tracking.ts'
-import { logger } from './logger/index.ts'
-
-initErrorTracking('mcp')
-
 import { agentActivityRecorderFromEnv } from './activity/record-agent-activity.ts'
 import { createAttachmentDownload } from './attachments/download.ts'
 import { createTicketStore } from './attachments/tickets.ts'
@@ -23,9 +18,13 @@ import { makeCalendarShareStore } from './calendar-feeds/shares.ts'
 import { createImageProxy, createImageProxyStore } from './email-render/image-proxy.ts'
 import { createRoutes } from './handler.ts'
 import { makeJmapLive } from './jmap/index.ts'
+import { initErrorTracking } from './logger/error-tracking.ts'
+import { logger } from './logger/index.ts'
 import { createMcpHandler } from './mcp/handler.ts'
 import { logObservabilityConfig } from './observability/config.ts'
 import { describeError } from './observability/errors.ts'
+
+initErrorTracking('mcp')
 
 const TRAILING_SLASHES_RE = /\/+$/u
 

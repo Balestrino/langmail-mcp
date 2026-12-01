@@ -252,7 +252,7 @@ export const fitted = (
   cap: number = MAX_QUOTE_CHARS
 ): { rendered: string; shortened: boolean } => {
   let limit = Math.min(value.length, cap)
-  for (;;) {
+  while (true) {
     const rendered = render(value.slice(0, limit))
     if (rendered.length <= budget || limit === 0) {
       return { rendered, shortened: limit < value.length }

@@ -68,11 +68,13 @@ class FakeLogtail {
     constructorCalls.push({ options, token })
   }
 
+  // biome-ignore lint/style/useThisInClassMethods: stands in for Logtail's instance method
   log(message: string, level: string, context: Record<string, unknown>): Promise<void> {
     logCalls.push({ context, level, message })
     return rejectLogs ? trackedRejection('logtail unavailable') : Promise.resolve()
   }
 
+  // biome-ignore lint/style/useThisInClassMethods: stands in for Logtail's instance method
   flush(): Promise<void> {
     flushCount += 1
     return rejectFlush ? trackedRejection('flush failed') : Promise.resolve()

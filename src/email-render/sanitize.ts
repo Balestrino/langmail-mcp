@@ -26,8 +26,10 @@ const DROP_TAG = 'x-dropped-img'
 
 // Raster subtypes only: data:image/svg+xml is the one image shape that can
 // carry markup/script, and nothing legitimate in email needs it inline.
-export const DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif)[;,]/i
-const REMOTE_RE = /^https?:\/\//i
+export const DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif)[;,]/iu
+// Case-sensitive on purpose, matched against the lowercased source: with the
+// `i` and `u` flags together, `s` would also match `ſ` (U+017F).
+const REMOTE_RE = /^https?:\/\//u
 
 const resolveImgSrc = (src: string | undefined, resolvers: EmailHtmlResolvers): string | null => {
   if (!src) {
@@ -39,7 +41,7 @@ const resolveImgSrc = (src: string | undefined, resolvers: EmailHtmlResolvers): 
   if (DATA_IMAGE_RE.test(src)) {
     return src
   }
-  if (REMOTE_RE.test(src)) {
+  if (REMOTE_RE.test(src.toLowerCase())) {
     return resolvers.resolveRemote(src)
   }
   return null

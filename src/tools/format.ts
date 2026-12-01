@@ -87,7 +87,7 @@ export interface EmailLineOptions {
   requested?: boolean
 }
 
-const normalizedSnippet = (preview?: string | null): string => (preview ?? '').replace(/\s+/g, ' ').trim()
+const normalizedSnippet = (preview?: string | null): string => (preview ?? '').replace(/\s+/gu, ' ').trim()
 
 // A part referenced from the rendered HTML body by Content-ID (logos,
 // signature images, tracking pixels). Full get_email output marks these;

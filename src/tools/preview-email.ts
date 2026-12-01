@@ -78,7 +78,7 @@ export interface PreviewEmailContext {
 }
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
-const escapeHtml = (text: string): string => text.replace(/[&<>]/g, (c) => ESCAPES[c] ?? c)
+const escapeHtml = (text: string): string => text.replace(/[&<>]/gu, (c) => ESCAPES[c] ?? c)
 
 // Plain-text fallback rendered as HTML so the viewer has one input shape.
 const textAsHtml = (text: string): string =>

@@ -1,4 +1,3 @@
-// biome-ignore lint/performance/noBarrelFile: package entry point requires re-exports
 export {
   icalDateToIso,
   type ParsedAlarm,

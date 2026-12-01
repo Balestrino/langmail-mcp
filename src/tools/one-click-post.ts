@@ -174,23 +174,20 @@ export const makeSendHop =
           res.on('error', reject)
         }
       )
-      const deadline = setTimeout(() => req.destroy(new HopTimeoutError()), TIMEOUT_MS)
+      const deadline = setTimeout(() => req.destroy(hopTimeoutError()), TIMEOUT_MS)
       req.on('error', reject)
       req.end(method === 'POST' ? ONE_CLICK_BODY : undefined)
     })
 
-class HopTimeoutError extends Error {
-  constructor() {
-    super(`no answer within ${TIMEOUT_MS / 1000} seconds`)
-    this.name = 'HopTimeoutError'
-  }
-}
+// The cause that marks a hop that got no answer in time.
+const HOP_TIMEOUT = Symbol('hop timeout')
+const hopTimeoutError = (): Error => new Error(`no answer within ${TIMEOUT_MS / 1000} seconds`, { cause: HOP_TIMEOUT })
 
 // A short, generic reason for a failed request. The raw message can carry the
 // address and port that was dialled, which the sender must not learn back
 // through the agent.
 const failureReason = (err: unknown): string => {
-  if (err instanceof HopTimeoutError) {
+  if (err instanceof Error && err.cause === HOP_TIMEOUT) {
     return err.message
   }
   const code = (err as { code?: unknown } | null)?.code

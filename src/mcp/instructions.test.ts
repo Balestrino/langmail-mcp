@@ -117,7 +117,7 @@ describe('server instructions', () => {
       const tools = await registeredTools(sharing)
       // Every tool name is snake_case with at least one underscore; plain prose
       // words are not.
-      const mentioned = new Set(text.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [])
+      const mentioned = new Set(text.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gu) ?? [])
 
       expect(mentioned.size).toBeGreaterThan(0)
       expect([...mentioned].filter((name) => !tools.has(name))).toEqual([])
@@ -148,7 +148,7 @@ describe('self-hosted server instructions', () => {
 
   test('name only registered tools', async () => {
     const tools = await registeredTools('selfHosted')
-    const mentioned = new Set(SELF_HOSTED_INSTRUCTIONS.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [])
+    const mentioned = new Set(SELF_HOSTED_INSTRUCTIONS.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gu) ?? [])
     expect(mentioned.size).toBeGreaterThan(0)
     expect([...mentioned].filter((name) => !tools.has(name))).toEqual([])
   })
@@ -181,7 +181,7 @@ describe('self-hosted server instructions', () => {
 
 // Every snake_case word with at least one underscore is a tool name; plain
 // prose words are not.
-const TOOL_NAME_RE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g
+const TOOL_NAME_RE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gu
 
 describe('server instructions per access level', () => {
   for (const access of ACCESS_LEVELS) {

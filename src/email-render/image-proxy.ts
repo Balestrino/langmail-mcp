@@ -38,7 +38,7 @@ const FETCH_TIMEOUT_MS = 10_000
 // Hostname shapes that smell like an internal target rather than a public
 // image host. A cheap mint-time filter; the resolved address is checked again
 // at fetch time (`isPublicAddress`), which is the actual SSRF defense.
-const IP_LITERAL_RE = /^(\d{1,3}\.){3}\d{1,3}$/
+const IP_LITERAL_RE = /^(\d{1,3}\.){3}\d{1,3}$/u
 const INTERNAL_SUFFIXES = ['.internal', '.local', '.localdomain']
 
 export const isProxyableImageUrl = (raw: string): boolean => {

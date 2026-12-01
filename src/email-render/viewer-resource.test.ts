@@ -6,7 +6,7 @@ const PUBLIC = 'https://mcp.example.org'
 
 // A build that reports success but emits nothing fails with an empty log
 // list. Lives up here because the linter keeps regexes out of callbacks.
-const NO_LOGS_FAILURE = /^email-viewer bundle failed: $/
+const NO_LOGS_FAILURE = /^email-viewer bundle failed: $/u
 
 describe('emailViewerHtml', () => {
   test('bundles the view into one self-contained HTML document', async () => {

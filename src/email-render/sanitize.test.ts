@@ -65,6 +65,19 @@ describe('sanitizeEmailHtml', () => {
     expect(out).toContain('src="http://127.0.0.1:8080/attachments/tkt1"')
   })
 
+  test('matches the remote scheme without Unicode case folding', () => {
+    const seen: string[] = []
+    const spying = {
+      resolveCid: () => null,
+      resolveRemote: (url: string) => {
+        seen.push(url)
+        return null
+      },
+    }
+    sanitizeEmailHtml('<img src="HTTPS://a.example.com/a.png"><img src="http\u017f://b.example.com/b.png">', spying)
+    expect(seen).toEqual(['HTTPS://a.example.com/a.png'])
+  })
+
   test('drops images the resolvers refuse', () => {
     const out = sanitizeEmailHtml(
       '<p>x</p><img src="cid:unknown@example.org"><img src="http://plain.example.com/a.png">',

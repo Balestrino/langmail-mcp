@@ -18,10 +18,13 @@ interface HeaderFields {
   subject?: string
 }
 
-const FORWARDABLE_HREF_RE = /^(https?|mailto|tel):/i
+// Case-sensitive on purpose, matched against the lowercased href: with the `i`
+// and `u` flags together, `s` would also match `ſ` (U+017F), and `httpſ:` is a
+// relative URL to the sanitizer.
+const FORWARDABLE_HREF_RE = /^(?:https?|mailto|tel):/u
 
 const el = (id: string): HTMLElement => {
-  const node = document.getElementById(id)
+  const node = document.querySelector<HTMLElement>(`#${id}`)
   if (!node) {
     throw new Error(`viewer shell is missing #${id}`)
   }
@@ -53,7 +56,7 @@ const forwardLinkClicks = (doc: Document): void => {
     // filter only sees hrefs that have a scheme, and a relative href would
     // resolve against the shell's own base URL — a sender-chosen path on the
     // host origin. Only explicit absolute schemes are forwarded.
-    if (FORWARDABLE_HREF_RE.test(anchor.getAttribute('href') ?? '')) {
+    if (FORWARDABLE_HREF_RE.test((anchor.getAttribute('href') ?? '').toLowerCase())) {
       app.openLink({ url: anchor.href }).catch(() => {
         // Host without openLinks support: nothing sensible to do in-view.
       })

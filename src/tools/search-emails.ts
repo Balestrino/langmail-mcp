@@ -159,7 +159,7 @@ export const selfHostedSearchEmailsInput = z
 // `keywords`.
 export type SearchEmailsArgs = z.infer<typeof searchEmailsInput> & { todo?: boolean }
 
-const QUERY_TERM_RE = /"([^"]*)"|(\S+)/g
+const QUERY_TERM_RE = /"([^"]*)"|(\S+)/gu
 
 // Split a free-text query into search terms: double-quoted phrases stay
 // intact and keep their quotes, everything else splits on whitespace. Each

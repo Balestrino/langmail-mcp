@@ -37,7 +37,7 @@ const CONTAINER = 'stalwart-dev'
 // Deterministic from STALWART_RECOVERY_ADMIN in docker-compose.yml.
 const AUTHORIZATION = `Basic ${Buffer.from('admin:devpassword').toString('base64')}`
 const DOMAIN = 'langmail.me'
-const TRAILING_SLASH = /\/$/
+const TRAILING_SLASH = /\/$/u
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap']
 const ADMIN_CAPABILITY = 'urn:stalwart:jmap'

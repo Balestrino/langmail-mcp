@@ -109,7 +109,8 @@
         "useDestructuring": "off",
         "noIncrementDecrement": "off",
         "useErrorCause": "off",
-        "useConsistentMethodSignatures": "off"
+        "useConsistentMethodSignatures": "off",
+        "useNamedCaptureGroup": "off"
       },
       "suspicious": {
         "noArrayIndexKey": "off",
@@ -157,6 +158,16 @@
   "json": {
     "formatter": {
       "enabled": true
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "yaml": {
+    "formatter": {
+      "enabled": false
     }
   },
   "css": {
