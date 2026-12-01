@@ -1,13 +1,52 @@
-# langmail-mcp
+<p align="center">
+  <a href="https://langmail.me/?ref=langmail-mcp">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-dark.svg">
+      <img alt="Langmail" src="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-light.svg" width="120">
+    </picture>
+  </a>
+</p>
 
-An MCP server that gives an AI agent the mail, calendar and contacts of one
-mailbox on your own [Stalwart](https://stalw.art) server. It talks to Stalwart
-over JMAP, CalDAV and CardDAV, with a username and an app password, and needs
-no other service.
+<h1 align="center">langmail-mcp</h1>
 
-This is the server Langmail runs at `mcp.langmail.me`, from the same code. The
-hosted server adds a few features that need Langmail's own services, listed
-under [Hosted and self-hosted](#hosted-and-self-hosted).
+<p align="center">
+  <b>An MCP server that gives your AI agent the mail, calendar and contacts of your own Stalwart mailbox.</b><br>
+  It signs in to one mailbox with a username and an app password, talks to <a href="https://stalw.art">Stalwart</a> over JMAP, CalDAV and CardDAV and needs no other service.
+  Langmail runs the same code at <code>mcp.langmail.me</code>, with a few <a href="#hosted-and-self-hosted">hosted features</a> that need Langmail's own services.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/langmail-mcp"><img alt="npm" src="https://img.shields.io/npm/v/langmail-mcp?style=flat-square"></a>
+  <a href="https://github.com/langmail/langmail-mcp/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/langmail/langmail-mcp/release.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="https://github.com/langmail/langmail-mcp#license"><img alt="License" src="https://img.shields.io/npm/l/langmail-mcp?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/CabhN3xuyk"><img alt="Join us on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+</p>
+
+<p align="center">
+  <a href="#start-it">Install</a> ·
+  <a href="https://docs.langmail.me/reference/mcp/overview">Tools</a> ·
+  <a href="https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md">Self-hosting guide</a> ·
+  <a href="https://docs.langmail.me">Docs</a>
+</p>
+
+```json
+{
+  "mcpServers": {
+    "langmail": {
+      "command": "npx",
+      "args": ["-y", "langmail-mcp"],
+      "env": {
+        "STALWART_URL": "https://mail.example.com",
+        "STALWART_USERNAME": "alice",
+        "STALWART_PASSWORD": "<app password>"
+      }
+    }
+  }
+}
+```
 
 ## Let your agent decide if this is for you
 
@@ -73,23 +112,8 @@ claude mcp add langmail \
   -- npx -y langmail-mcp
 ```
 
-A client configured with JSON, such as Claude Desktop:
-
-```json
-{
-  "mcpServers": {
-    "langmail": {
-      "command": "npx",
-      "args": ["-y", "langmail-mcp"],
-      "env": {
-        "STALWART_URL": "https://mail.example.com",
-        "STALWART_USERNAME": "alice",
-        "STALWART_PASSWORD": "<app password>"
-      }
-    }
-  }
-}
-```
+A client configured with JSON, such as Claude Desktop, takes the `mcpServers`
+block at the top of this README.
 
 ## Settings
 

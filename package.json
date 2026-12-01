@@ -1,7 +1,7 @@
 {
   "name": "langmail-mcp",
   "version": "0.7.1",
-  "description": "Langmail's MCP server for your own Stalwart mailbox: mail, calendar and contacts for an AI agent, over stdio or Streamable HTTP",
+  "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own Stalwart mailbox.",
   "keywords": [
     "mcp",
     "model-context-protocol",
