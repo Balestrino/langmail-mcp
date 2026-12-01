@@ -223,6 +223,9 @@ The REST calls, each with `--paginate` where it lists:
    inconsistent. Bring product choices, intentional functionality removal,
    scope expansion, and changes to infrastructure or security posture to the
    user unless already authorized. Report unrelated failures separately.
+   The `No open before-merge step` check fails while a _before merge_ step
+   under `## Deploy` is unticked: that step waits for the maintainer, so
+   report it and never tick it yourself.
 5. If actionable blocking findings remain and the budget allows, fix them in
    one batch. Run Verify, then commit and push only your changes.
 6. Inspect checks and reviews on the new head, including after the third fix
