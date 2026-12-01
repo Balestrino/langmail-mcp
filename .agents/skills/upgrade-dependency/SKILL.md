@@ -107,8 +107,8 @@ tree allow the new version.
 - Use the upstream codemod where there is one, then make the smallest change
   that adapts our code, with the language skill `AGENTS.md` names for each
   directory you change.
-- Never get CI green by loosening it: no skipped tests, wider type ignores, or
-  pinning the old version back. If a lint rule has to be relaxed, first
+- Never get CI green by pinning the old version back, nor by loosening a
+  check (`WORKFLOW.md`, Verify). Before proposing to relax a lint rule,
   research what current agentic engineering practice says about it, and give
   the reasons in the PR description.
 - A package that an override or resolution pins moves there too; a
