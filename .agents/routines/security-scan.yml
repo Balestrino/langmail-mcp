@@ -1,0 +1,27 @@
+# This routine's parameters as set in claude.ai. claude.ai is
+# authoritative; update this file when you change the routine there.
+# See .agents/skills/scheduled-agent-design/SKILL.md.
+id: trig_01KFUcTLMvTYcu83MT4eHzTS
+name: "langmail/langmail-mcp: Security scan"
+prompt: Read WORKFLOW.md, then .agents/skills/security-scan/SKILL.md, and follow them.
+repository: langmail/langmail-mcp
+# A public repository: its own repository is the only source, and the
+# routine has no connectors and an environment without production secrets.
+sources: [langmail/langmail-mcp]
+environment: env_011CUywMk4cTnnMdaiQdaM31
+model: claude-opus-5-5
+# The scan runs at high effort; the session's subagents inherit it.
+effort_level: high
+schedule: "CRON_TZ=Europe/Berlin 40 2 * * 1"
+triggers:
+  - schedule
+tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Agent, Skill]
+connectors: []
+# Off in a public repository: anyone can comment on the routine's PRs.
+autofix_on_pr_create: false
+# No outcome branch: a scan must never push. Saving the routine's form in
+# claude.ai adds one; remove it again through the API and read it back.
+outcomes: []
+notifications: {push: true, email: false, slack: false}
+# A run's final message holds findings that are not fixed yet: never share
+# the session.
