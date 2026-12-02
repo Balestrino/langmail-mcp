@@ -1,3 +1,10 @@
+## [0.7.2](https://github.com/langmail/langmail-mcp/compare/v0.7.1...v0.7.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **calendar:** keep Cuba on -04 through winter 2026/27 in written VTIMEZONEs ([#54](https://github.com/langmail/langmail-mcp/issues/54)) ([340be4c](https://github.com/langmail/langmail-mcp/commit/340be4ceecbaddf5ebe79616cbe48e47e209d6e3)), closes [langmail/platform#1376](https://github.com/langmail/platform/issues/1376)
+
 ## [0.7.1](https://github.com/langmail/langmail-mcp/compare/v0.7.0...v0.7.1) (2026-12-01)
 
 
