@@ -2,7 +2,7 @@
 type: upstream
 title: Cuba falls back in November 2026, though tzdata 2026f keeps it on -04 until 2027-11-07
 description: The library writes America/Havana's yearly rule only, so on 2026-11-01 to 2027-03-13 other clients would show events in Cuba an hour late; we end the yearly rules before the gap and start them again after it.
-status: open
+status: filed
 observed: 3.0.0
 owner: dominik
 tags: [timezones-ical-library, calendar, timezone]
@@ -33,7 +33,7 @@ observance from 2027-11-07 and a `DAYLIGHT` observance from 2028-03-12.
 
 ## Upstream
 
-Not reported yet.
+Reported as https://github.com/add2cal/timezones-ical-library/issues/104, with the corrected block.
 
 ## Drop workaround when
 

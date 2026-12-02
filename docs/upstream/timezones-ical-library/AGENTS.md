@@ -29,7 +29,7 @@ GitHub issues on <https://github.com/add2cal/timezones-ical-library/issues>.
 | Re-checked through | Date | Result |
 |---|---|---|
 | timezones-ical-library 3.0.0 (tzdata 2026f) | 2026-11-18 | Entries established; none reported upstream yet |
-| timezones-ical-library 3.0.0 (tzdata 2026f) | 2026-12-02 | Added havana-winter-2026-not-skipped; not reported upstream yet |
+| timezones-ical-library 3.0.0 (tzdata 2026f) | 2026-12-02 | Added havana-winter-2026-not-skipped; reported as add2cal/timezones-ical-library#104; jerusalem-dst-start-last-friday reported as #105 |
 
 Re-check on every bump and add a row; retire satisfied entries in the same
 commit. The `upstream:` tests in `src/caldav/ical.test.ts` turn
@@ -40,5 +40,5 @@ red when a defect is fixed, and the offset test there finds new ones.
 | File | Status | Observed | Workaround |
 |---|---|---|---|
 | [morocco-written-as-utc](morocco-written-as-utc.md) | open | 3.0.0 | Offsets rewritten to +0100 |
-| [jerusalem-dst-start-last-friday](jerusalem-dst-start-last-friday.md) | open | 3.0.0 | RRULE rewritten to the Friday on the 23rd to 29th |
-| [havana-winter-2026-not-skipped](havana-winter-2026-not-skipped.md) | open | 3.0.0 | Yearly rules end before the gap and restart after it |
+| [jerusalem-dst-start-last-friday](jerusalem-dst-start-last-friday.md) | filed | 3.0.0 | RRULE rewritten to the Friday on the 23rd to 29th |
+| [havana-winter-2026-not-skipped](havana-winter-2026-not-skipped.md) | filed | 3.0.0 | Yearly rules end before the gap and restart after it |

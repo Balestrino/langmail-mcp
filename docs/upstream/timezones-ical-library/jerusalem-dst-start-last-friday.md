@@ -2,7 +2,7 @@
 type: upstream
 title: Israeli summer time starts on the last Friday of March, a week late in some years
 description: The library writes Asia/Jerusalem's daylight onset as the last Friday of March, but Israel's rule is the Friday before the last Sunday (the 23rd to 29th); in years like 2028 other clients would show events in that week an hour off, so we rewrite the RRULE.
-status: open
+status: filed
 observed: 3.0.0
 owner: dominik
 tags: [timezones-ical-library, calendar, timezone]
@@ -30,7 +30,7 @@ to `FREQ=YEARLY;BYMONTH=3;BYDAY=FR;BYMONTHDAY=23,24,25,26,27,28,29`.
 
 ## Upstream
 
-Not reported yet.
+Reported as https://github.com/add2cal/timezones-ical-library/issues/105.
 
 ## Drop workaround when
 
