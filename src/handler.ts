@@ -11,7 +11,7 @@ import { MCP_SCOPES } from './auth/scopes.ts'
 import { TokenCache } from './auth/token-cache.ts'
 import { type CalendarFeed } from './calendar-feeds/feed.ts'
 import { type ImageProxy } from './email-render/image-proxy.ts'
-import { authReachable, stalwartReachable } from './health/readiness.ts'
+import { authReady, stalwartReachable } from './health/readiness.ts'
 import { createReadiness, type ReadyResult, readyzResponse } from './health/readiness-runner.ts'
 import { logger } from './logger/index.ts'
 import { type ObservabilityStatus, observabilityConfig } from './observability/config.ts'
@@ -44,7 +44,7 @@ export interface HandlerConfig {
   // /readyz. Injectable so tests don't depend on the process environment.
   observability?: ObservabilityStatus
   publicUrl: string
-  // Readiness checker. Defaults to probing Better Auth (token validation) and
+  // Readiness checker. Defaults to auth's own /readyz (sign-in works) and
   // Stalwart (JMAP/DAV egress); injectable so tests can supply a fake.
   readiness?: () => Promise<ReadyResult>
   // Stalwart base URL — where the validated bearer is forwarded for JMAP/DAV.
@@ -144,7 +144,7 @@ export const createRoutes = (cfg: HandlerConfig): Routes => {
   const readiness =
     cfg.readiness ??
     createReadiness({
-      auth: authReachable(cfg.authIssuer),
+      auth: authReady(cfg.authIssuer),
       stalwart: stalwartReachable(cfg.stalwartUrl),
     })
   const observability = cfg.observability ?? observabilityConfig

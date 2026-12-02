@@ -4,7 +4,10 @@
 //   - an AuthContext (principal + raw token, for downstream JMAP calls), or
 //   - a 401 Response with a WWW-Authenticate header pointing at our
 //     RFC 9728 protected-resource metadata so MCP clients can self-
-//     bootstrap discovery.
+//     bootstrap discovery, when the token is missing or bad, or
+//   - a 503 Response when auth cannot say whether the token is good. That
+//     error is logged, so it reaches error tracking and the error-rate alert,
+//     and nothing is cached: the next request asks auth again.
 //
 // Token validity and the agent's access level are established by calling
 // Better Auth's /oauth2/userinfo, then caching the answer for at most a minute
@@ -12,6 +15,9 @@
 // docs/reference/security/authentication.md in langmail/platform.
 
 import { type AccessLevel } from '../access/levels.ts'
+import { logger } from '../logger/index.ts'
+import { describeError } from '../observability/errors.ts'
+import { AuthUnavailableError } from './auth-unavailable-error.ts'
 import { MCP_SCOPES } from './scopes.ts'
 import { type TokenCache } from './token-cache.ts'
 import { fetchUserinfo, UserinfoError } from './userinfo.ts'
@@ -52,6 +58,21 @@ export const createAuthMiddleware = (opts: AuthMiddlewareOptions): AuthMiddlewar
     })
   }
 
+  // `temporarily_unavailable` is RFC 6749's code for a server that cannot
+  // handle the request now. No WWW-Authenticate challenge: the token may be
+  // fine, so the client must not start a new sign-in.
+  const unavailable = (): Response =>
+    new Response(
+      JSON.stringify({
+        error: 'temporarily_unavailable',
+        error_description: 'Sign-in is failing on our side. Your token was not rejected; try again shortly.',
+      }),
+      {
+        headers: { 'cache-control': 'no-store', 'content-type': 'application/json', 'retry-after': '5' },
+        status: 503,
+      }
+    )
+
   return async (req) => {
     const header = req.headers.get('authorization')
     if (!header) {
@@ -75,6 +96,10 @@ export const createAuthMiddleware = (opts: AuthMiddlewareOptions): AuthMiddlewar
     } catch (error) {
       if (error instanceof UserinfoError) {
         return unauth('invalid_token')
+      }
+      if (error instanceof AuthUnavailableError) {
+        logger.error(describeError(error), 'mcp could not validate a token: auth is unavailable')
+        return unavailable()
       }
       throw error
     }

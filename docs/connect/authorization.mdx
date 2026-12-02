@@ -114,6 +114,8 @@ The parties involved:
     ```
 
     The MCP server validates the token against the authorization server's userinfo endpoint and resolves the caller to their `@langmail.me` mailbox. Every tool call then operates on that mailbox — tokens are per-user, and a token can never reach another user's mail.
+
+    When the authorization server can't check the token, the MCP server answers `503` with `{"error": "temporarily_unavailable"}` and no `WWW-Authenticate` challenge. The token wasn't rejected: keep it and try again later instead of signing in again.
   </Step>
 </Steps>
 

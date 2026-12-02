@@ -155,17 +155,30 @@ describe('routes', () => {
     expect(body.principal).toBe('alice')
   })
 
-  test('GET /readyz returns 200 when Better Auth and Stalwart are reachable', async () => {
+  // Auth's /readyz answers `authReadyz`; Stalwart's JMAP session answers 401,
+  // as it does to a request without a bearer.
+  const dependencies =
+    (authReadyz: number) =>
+    (url: string): Promise<Response> =>
+      Promise.resolve(new Response(null, { status: url === 'https://auth.example.com/readyz' ? authReadyz : 401 }))
+
+  test('GET /readyz returns 200 when auth is ready and Stalwart is reachable', async () => {
     const r = makeRoutes()
-    const res = await withFetch(
-      () => Promise.resolve(new Response(null, { status: 401 })),
-      () => r.fetch(new Request(`${PUBLIC}/readyz`))
-    )
+    const res = await withFetch(dependencies(200), () => r.fetch(new Request(`${PUBLIC}/readyz`)))
     expect(res.status).toBe(200)
     const body = (await res.json()) as { status: string; checks: Record<string, string> }
     expect(body.status).toBe('ready')
-    expect(body.checks.auth).toBe('HTTP 401')
+    expect(body.checks.auth).toBe('HTTP 200')
     expect(body.checks.stalwart).toBe('HTTP 401')
+  })
+
+  test("GET /readyz returns 503 when auth's own /readyz fails", async () => {
+    const r = makeRoutes()
+    const res = await withFetch(dependencies(503), () => r.fetch(new Request(`${PUBLIC}/readyz`)))
+    expect(res.status).toBe(503)
+    const body = (await res.json()) as { status: string; checks: Record<string, string> }
+    expect(body.status).toBe('not_ready')
+    expect(body.checks.auth).toBe('HTTP 503')
   })
 
   test('GET /readyz reports whether log shipping and error tracking are configured', async () => {
@@ -173,10 +186,7 @@ describe('routes', () => {
     // every check, so a reboot that emptied /run/secrets is visible from the
     // incident body rather than needing a VM login.
     const r = makeRoutes()
-    const res = await withFetch(
-      () => Promise.resolve(new Response(null, { status: 401 })),
-      () => r.fetch(new Request(`${PUBLIC}/readyz`))
-    )
+    const res = await withFetch(dependencies(200), () => r.fetch(new Request(`${PUBLIC}/readyz`)))
     const body = (await res.json()) as { observability: Record<string, boolean> }
     expect(body.observability).toEqual({ activityRecording: true, errorTracking: true, logShipping: true })
   })

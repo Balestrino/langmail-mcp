@@ -58,7 +58,7 @@ describe('createReadiness', () => {
       {
         auth: () => {
           calls += 1
-          return fail ? Promise.reject(new Error('timed out after 3000ms')) : Promise.resolve('HTTP 401')
+          return fail ? Promise.reject(new Error('timed out after 3000ms')) : Promise.resolve('HTTP 200')
         },
       },
       { ttlMs: 10_000, now: () => 1000 }
@@ -67,7 +67,7 @@ describe('createReadiness', () => {
     fail = false
     const second = await readiness()
     expect(calls).toBe(2)
-    expect(second).toEqual({ ready: true, checks: { auth: 'HTTP 401' } })
+    expect(second).toEqual({ ready: true, checks: { auth: 'HTTP 200' } })
   })
 
   test('reports every request as not ready while a dependency stays down', async () => {

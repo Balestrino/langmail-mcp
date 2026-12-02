@@ -1,5 +1,7 @@
 // Resolves a Better Auth-issued bearer token to a principal identity via
-// the OIDC `/oauth2/userinfo` endpoint. The caller maps a throw to a 401.
+// the OIDC `/oauth2/userinfo` endpoint. The caller maps a UserinfoError (a bad
+// token: only its owner can fix it) to a 401, and an AuthUnavailableError (auth
+// is failing: only we can fix it) to a 503.
 //
 // We don't validate the token cryptographically — Better Auth's access
 // token is opaque (only the ID token is a JWT), so userinfo is the
@@ -23,6 +25,7 @@
 
 import { type AccessLevel, isAccessLevel } from '../access/levels.ts'
 import { logger } from '../logger/index.ts'
+import { AuthUnavailableError } from './auth-unavailable-error.ts'
 
 export const ACCESS_CLAIM = 'langmail_access'
 
@@ -42,6 +45,9 @@ export class UserinfoError extends Error {
     this.name = 'UserinfoError'
   }
 }
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error)
 
 const DEFAULT_TTL_SECONDS = 3600
 const TRAILING_SLASHES_RE = /\/+$/u
@@ -63,14 +69,34 @@ const readAccess = (claim: unknown): AccessLevel => {
 
 export const fetchUserinfo = async (authIssuer: string, token: string): Promise<UserinfoResult> => {
   const url = `${authIssuer.replace(TRAILING_SLASHES_RE, '')}/oauth2/userinfo`
-  const res = await fetch(url, {
-    headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS),
-  })
-  if (res.status !== 200) {
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS),
+    })
+  } catch (error) {
+    throw new AuthUnavailableError(`userinfo request failed (${errorText(error)})`, { cause: error })
+  }
+  if (res.status === 401 || res.status === 403) {
     throw new UserinfoError(res.status, `userinfo returned ${res.status}`)
   }
-  const body = (await res.json()) as Record<string, unknown>
+  if (res.status !== 200) {
+    throw new AuthUnavailableError(`userinfo returned ${res.status}`, { status: res.status })
+  }
+  let parsed: unknown
+  try {
+    parsed = await res.json()
+  } catch (error) {
+    throw new AuthUnavailableError(`userinfo returned a body that is not JSON (${errorText(error)})`, {
+      cause: error,
+      status: 200,
+    })
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new AuthUnavailableError('userinfo returned a body that is not a JSON object', { status: 200 })
+  }
+  const body = parsed as Record<string, unknown>
   const principal = typeof body.email === 'string' ? body.email : undefined
   if (!principal) {
     // Better Auth's getAdditionalUserInfoClaim asserts the mailbox address as

@@ -1,5 +1,6 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 
+import { logger } from '../logger/index.ts'
 import { type AuthContext, createAuthMiddleware } from './middleware.ts'
 import { TokenCache } from './token-cache.ts'
 
@@ -60,6 +61,68 @@ describe('auth middleware', () => {
     )
     expect((out as Response).status).toBe(401)
     expect(cache.size).toBe(0)
+  })
+
+  describe('when auth cannot say whether the token is good', () => {
+    const respond = async (impl: () => Promise<Response>) => {
+      const cache = new TokenCache()
+      const mw = makeMw({ cache })
+      const error = spyOn(logger, 'error').mockImplementation(() => undefined)
+      try {
+        const out = await withFetch(mock(impl), () =>
+          mw(new Request('https://mcp.example.com/mcp', { headers: { authorization: 'Bearer maybe-good' } }))
+        )
+        return { cache, errors: error.mock.calls, res: out as Response }
+      } finally {
+        error.mockRestore()
+      }
+    }
+
+    test.each([
+      ['a 500', () => Promise.resolve(new Response('internal', { status: 500 }))],
+      ['a timeout', () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))],
+      ['a network error', () => Promise.reject(new TypeError('Unable to connect'))],
+    ] as const)('answers 503, logs an error and caches nothing on %s', async (_, impl) => {
+      const { cache, errors, res } = await respond(impl)
+      expect(res).toBeInstanceOf(Response)
+      expect(res.status).toBe(503)
+      // No challenge: the token was not rejected, so the client must not sign in again.
+      expect(res.headers.get('www-authenticate')).toBeNull()
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      expect(res.headers.get('retry-after')).toBe('5')
+      expect(((await res.json()) as { error: string }).error).toBe('temporarily_unavailable')
+      expect(errors).toHaveLength(1)
+      expect(JSON.stringify(errors[0])).not.toContain('maybe-good')
+      expect(cache.size).toBe(0)
+    })
+
+    test('asks auth again on the next request', async () => {
+      const cache = new TokenCache()
+      const mw = makeMw({ cache })
+      const req = () => new Request('https://mcp.example.com/mcp', { headers: { authorization: 'Bearer good' } })
+      const error = spyOn(logger, 'error').mockImplementation(() => undefined)
+      try {
+        const down = await withFetch(
+          mock(() => Promise.resolve(new Response(null, { status: 500 }))),
+          () => mw(req())
+        )
+        expect((down as Response).status).toBe(503)
+      } finally {
+        error.mockRestore()
+      }
+      const up = await withFetch(
+        mock(() =>
+          Promise.resolve(
+            Response.json(
+              { email: 'alice@langmail.me', langmail_access: 'everything', sub: 'user_123' },
+              { status: 200 }
+            )
+          )
+        ),
+        () => mw(req())
+      )
+      expect((up as AuthContext).principal).toBe('alice@langmail.me')
+    })
   })
 
   test('returns 401 when userinfo has no email claim (non-mailbox user)', async () => {

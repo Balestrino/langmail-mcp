@@ -1,19 +1,23 @@
-// The reachability probes MCP's /readyz runs. The runner that times them out
+// The dependency probes MCP's /readyz runs. The runner that times them out
 // and caches a ready result is `readiness-runner.ts`, a copy of the one auth uses.
 
 import { type Check } from './readiness-runner.ts'
 
 const TRAILING_SLASHES_RE = /\/+$/u
 
-// Reachability of Better Auth's userinfo endpoint — the exact call the auth
-// middleware makes per token to validate a bearer. Any HTTP response (the
-// expected 401 for an unauthenticated probe) means the egress path is alive;
-// a thrown socket error / timeout means it is not.
-export const authReachable =
+// Auth's own readiness at the issuer's origin (`https://auth.langmail.me/readyz`
+// for the issuer `https://auth.langmail.me/api/auth`), the endpoint the "Auth
+// ready" uptime monitor reads. Auth counts as ready only on a 200, so MCP is
+// not ready whenever auth is not, including when auth cannot read its tables
+// and sign-in fails. A probe of userinfo without a token only proved auth
+// answers HTTP, and it did while sign-in was broken on 2026-11-30.
+export const authReady =
   (authIssuer: string): Check =>
   async (timeoutMs) => {
-    const base = authIssuer.replace(TRAILING_SLASHES_RE, '')
-    const res = await fetch(`${base}/oauth2/userinfo`, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = await fetch(`${new URL(authIssuer).origin}/readyz`, { signal: AbortSignal.timeout(timeoutMs) })
+    if (res.status !== 200) {
+      throw new Error(`HTTP ${res.status}`)
+    }
     return `HTTP ${res.status}`
   }
 
