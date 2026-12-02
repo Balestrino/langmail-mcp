@@ -1,3 +1,10 @@
+## [0.7.4](https://github.com/langmail/langmail-mcp/compare/v0.7.3...v0.7.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **auth:** answer 503 when auth cannot check a token, and read auth's readiness ([#57](https://github.com/langmail/langmail-mcp/issues/57)) ([2d25872](https://github.com/langmail/langmail-mcp/commit/2d2587218c2c016ad86c67552a8aab7a5d6b8ac0)), closes [langmail/platform#1570](https://github.com/langmail/platform/issues/1570)
+
 ## [0.7.3](https://github.com/langmail/langmail-mcp/compare/v0.7.2...v0.7.3) (2026-12-02)
 
 
