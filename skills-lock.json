@@ -3,120 +3,120 @@
   "skills": {
     "decide": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/decide/SKILL.md",
       "computedHash": "948704d8855fd40c231646e81b7a9a072ed0165b8c92bb5beb5e7337dd9e560a"
     },
     "deliver": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/deliver/SKILL.md",
       "computedHash": "f19d48f1ebdbe7f43a19971f32926b2eb1fd44928dd65dfd59be588c23139312"
     },
     "grill-me": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/grill-me/SKILL.md",
       "computedHash": "7b8272212181514e50c371cbd2fa97da8b4280450cbe4e54c70b580595b7b77e"
     },
     "grilling": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/grilling/SKILL.md",
       "computedHash": "fac97e7604fabc21eb4d791432a1af533561eedd41781d3fb20f5a2d4f03e2cd"
     },
     "handover-prompt": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/handover-prompt/SKILL.md",
       "computedHash": "86bd42151eec3c0c3d885e1e964ee2532b897e54ea319c0a63320d7f367a9bf2"
     },
     "improve-context": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/improve-context/SKILL.md",
       "computedHash": "5f6f87c728e8f98f0bdce2775205b15ee7b556ac43a8a2fb48d8512cde0d8825"
     },
     "mcp-tool-design": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/mcp-tool-design/SKILL.md",
       "computedHash": "6001627a4b01bf693a26fb70bc13d72ec0d5a6ec2f93721017d4f5a53b858fbf"
     },
     "readme-header": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/readme-header/SKILL.md",
       "computedHash": "5a7a67d92e5a858f12ca3d51c0e46c07278292de7cab5304bcb027d79c42d2cb"
     },
     "resolve-conflicts": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/resolve-conflicts/SKILL.md",
       "computedHash": "a0a42e5a585b7071bb506ba2adb7d2e7bfd745edf075b5d7cc69bfe1964cadfa"
     },
     "review-agents-md": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/review-agents-md/SKILL.md",
       "computedHash": "83c2414a6b400a95c3041b0df1f771bc4415acd96c1dfaf9278c8c8cda2107f4"
     },
     "scheduled-agent-design": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/scheduled-agent-design/SKILL.md",
       "computedHash": "8775b06b2968c9c0a74abd1d6efcaa61b127bfd35c30549796e27662f946093e"
     },
     "scion-like-git": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/scion-like-git/SKILL.md",
       "computedHash": "9990bdfb32060daf8393239bfa364aa550d15af0c0391947a31961935f28b087"
     },
     "security-scan": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/security-scan/SKILL.md",
-      "computedHash": "999581e1b26448990220e2cb1b375fdd1d89a612d680a82c76a8f4fa74f43514"
+      "computedHash": "dfb5a982fc10ae2695e28c06f63914fa955701ad33b6b9e2e574334adea3726e"
     },
     "triage": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/triage/SKILL.md",
       "computedHash": "fab02df5859effb9d1ef1832e0a7d1fef1a9dcb63e1ab7c6c412dfcb8e704501"
     },
     "upgrade-dependency": {
       "source": "langmail/factory",
-      "ref": "83c1ca52340d6731942c809714ddee696dcd5820",
-      "commit": "83c1ca52340d6731942c809714ddee696dcd5820",
+      "ref": "32610591a938ad05893a024dd028fe88f02a526a",
+      "commit": "32610591a938ad05893a024dd028fe88f02a526a",
       "sourceType": "github",
       "skillPath": "skills/upgrade-dependency/SKILL.md",
       "computedHash": "d8fa9a87ecc2793432c6026d95eaff44aef0337148c19a3e19afa3a82c576b1e"

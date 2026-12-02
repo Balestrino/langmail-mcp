@@ -11,10 +11,10 @@ permissions:
   contents: read
 jobs:
   skills:
-    uses: langmail/factory/.github/workflows/skills-check.yml@83c1ca52340d6731942c809714ddee696dcd5820 # v0.12.0
+    uses: langmail/factory/.github/workflows/skills-check.yml@32610591a938ad05893a024dd028fe88f02a526a # v0.13.0
   labels:
     if: github.event_name == 'push'
-    uses: langmail/factory/.github/workflows/labels.yml@83c1ca52340d6731942c809714ddee696dcd5820 # v0.12.0
+    uses: langmail/factory/.github/workflows/labels.yml@32610591a938ad05893a024dd028fe88f02a526a # v0.13.0
     # contents: write because GitHub drops issue type changes from a token
     # without push access.
     permissions:
