@@ -25,10 +25,10 @@ from its repository, so what it does is versioned and reviewed like code.
   says what it does, never when its routine runs.
 - **`.agents/routines/<routine>.yml` records each routine** of the
   repository: its id, name, prompt, repository, sources, environment, model,
-  schedule, triggers, tools, connectors, auto-fix and notifications, in the
-  API's own terms where it has one. They are set in claude.ai, and the file
-  mirrors them: change both together, and when you create a routine, add
-  the file. Read the values back with `RemoteTrigger get`. It does not
+  effort, schedule, triggers, tools, connectors, outcome branches, auto-fix
+  and notifications, in the API's own terms where it has one. They are set
+  in claude.ai, and the file mirrors them: change both together, and when
+  you create a routine, add the file. Read the values back with `RemoteTrigger get`. It does not
   return GitHub event triggers, so write those down from the routine's page.
   Small drift between the file and claude.ai is acceptable, and nothing
   checks it. The file may be public: it never holds a token or a secret.
@@ -41,6 +41,11 @@ from its repository, so what it does is versioned and reviewed like code.
 - **A public repository's routines read text written by strangers,** so they
   get no connectors, an environment without production secrets, and their
   own repository as the only source.
+- **A routine whose work must not leave its session,** such as one running
+  `security-scan`, has no outcome branch (`outcomes` in the API): an outcome
+  branch tells the run where to push. Saving a routine's form in claude.ai
+  adds one, so after every save, remove it through the API and read the
+  routine back.
 - **A change only to `.agents/routines/` goes straight to `main`** in the
   maintainer's interactive Claude Code CLI (`CLAUDE_CODE_ENTRYPOINT` is
   `cli` and `CLAUDE_CODE_REMOTE` is unset). Once the change is live in
