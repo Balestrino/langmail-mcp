@@ -17,9 +17,6 @@ import { toZonedDate, UTC_TIME_ZONE } from './timezone.ts'
 
 const TZID_LINE_RE = /^TZID:.*$/mu
 
-// Morocco's offset: +01, the library's +00 (docs/upstream/timezones-ical-library/morocco-written-as-utc.md).
-const asMorocco = (block: string): string => block.replaceAll('+0000', '+0100').replace('TZNAME:+00', 'TZNAME:+01')
-
 // Cuba keeps -04 from March 2026 to 2027-11-07, then returns to its yearly
 // rule; the library writes only the yearly rule
 // (docs/upstream/timezones-ical-library/havana-winter-2026-not-skipped.md).
@@ -56,8 +53,6 @@ const asCuba = (block: string): string =>
 // The library's blocks that are wrong, by the canonical zone they define, and
 // how to correct them. Each names its file in docs/upstream/timezones-ical-library/.
 const CORRECTIONS: Record<string, (block: string) => string> = {
-  'Africa/Casablanca': asMorocco,
-  'Africa/El_Aaiun': asMorocco,
   'America/Havana': asCuba,
   // Israel starts daylight saving on the Friday before the last Sunday of
   // March (jerusalem-dst-start-last-friday.md).

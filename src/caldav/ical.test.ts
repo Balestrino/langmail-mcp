@@ -420,15 +420,16 @@ describe('VTIMEZONE for every zone written', () => {
     expect(offsets('America/Mexico_City', '2026-07-01T12:00:00Z')).toBe(-360)
     expect(offsets('America/Mexico_City', '2026-01-01T12:00:00Z')).toBe(-360)
     expect(offsets('Asia/Almaty', '2026-07-01T12:00:00Z')).toBe(300)
+    // Morocco moved to permanent +00 on 2026-09-20 (tzdata 2026c).
+    expect(offsets('Africa/Casablanca', '2026-12-01T12:00:00Z')).toBe(0)
+    expect(offsets('Africa/Casablanca', '2027-07-01T12:00:00Z')).toBe(0)
+    expect(offsets('Africa/El_Aaiun', '2027-07-01T12:00:00Z')).toBe(0)
     expect(offsets('Etc/GMT-14', '2026-07-01T12:00:00Z')).toBe(840)
   })
 
   test('the zones the library gets wrong are corrected', () => {
     const offsets = (timeZone: string, iso: string): number =>
       vtimezoneOffsets(vtimezoneOf(zoned(timeZone)))(new Date(iso))
-    // Morocco is +01 outside Ramadan.
-    expect(offsets('Africa/Casablanca', '2026-07-01T12:00:00Z')).toBe(60)
-    expect(offsets('Africa/El_Aaiun', '2026-11-01T12:00:00Z')).toBe(60)
     // In 2028 the last Friday of March is the 31st; Israel's summer time
     // starts on the 24th, the Friday before the last Sunday.
     expect(offsets('Asia/Jerusalem', '2028-03-27T12:00:00Z')).toBe(180)
@@ -449,10 +450,6 @@ describe('VTIMEZONE for every zone written', () => {
   // The upstream defects behind vtimezoneComponent's corrections
   // (docs/upstream/timezones-ical-library/): when one fails, the library got
   // that zone right and its correction can go.
-  test('upstream: timezones-ical-library still writes Morocco as UTC+0', () => {
-    expect(tzlib_get_ical_block('Africa/Casablanca')[0]).toContain('TZOFFSETTO:+0000')
-  })
-
   test('upstream: timezones-ical-library still starts Israeli summer time on the last Friday of March', () => {
     expect(tzlib_get_ical_block('Asia/Jerusalem')[0]).toContain('BYMONTH=3;BYDAY=-1FR')
   })
@@ -465,7 +462,11 @@ describe('VTIMEZONE for every zone written', () => {
 })
 
 // Zones the offset test leaves out, and why.
-const MOROCCO_RAMADAN = 'Morocco moves its clocks back to +00 for Ramadan, a lunar date no yearly RRULE states'
+// tzdata 2026c moved Morocco to permanent +00 on 2026-09-20. The library writes
+// +00 back to 1970, so 2025 and most of 2026 are an hour off on any runtime.
+// Bun on Linux (CI and the hosted image) does not know the change yet either.
+const MOROCCO_PERMANENT_UTC =
+  'permanent +00 since September 2026, written back to 1970, and Bun on Linux does not know it yet'
 const PALESTINE_RAMADAN = 'Palestine starts daylight saving after Ramadan, a lunar date no yearly RRULE states'
 // tzdata 2026e made these zones permanent daylight time from November 2026.
 // The library writes that rule back to 1970, so winter 2025 is an hour off,
@@ -478,8 +479,8 @@ const CANADA_PERMANENT_DST = 'permanent daylight time since November 2026, which
 // other (langmail/platform#1376). The corrections test pins the offsets instead.
 const CUBA_WINTER_2026 = 'no fall back in November 2026 (tzdata 2026f), which Bun on Linux does not know yet'
 const SKIPPED_ZONES: Record<string, string> = {
-  'Africa/Casablanca': MOROCCO_RAMADAN,
-  'Africa/El_Aaiun': MOROCCO_RAMADAN,
+  'Africa/Casablanca': MOROCCO_PERMANENT_UTC,
+  'Africa/El_Aaiun': MOROCCO_PERMANENT_UTC,
   'America/Edmonton': CANADA_PERMANENT_DST,
   'America/Havana': CUBA_WINTER_2026,
   'America/Inuvik': CANADA_PERMANENT_DST,
