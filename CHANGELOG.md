@@ -1,3 +1,10 @@
+## [0.7.3](https://github.com/langmail/langmail-mcp/compare/v0.7.2...v0.7.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **calendar:** write Morocco's VTIMEZONE as +00 again ([#56](https://github.com/langmail/langmail-mcp/issues/56)) ([dba23be](https://github.com/langmail/langmail-mcp/commit/dba23be66d2b7edfadc377bb92d1356be01bd7d3))
+
 ## [0.7.2](https://github.com/langmail/langmail-mcp/compare/v0.7.1...v0.7.2) (2026-12-02)
 
 
