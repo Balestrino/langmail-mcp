@@ -434,6 +434,16 @@ describe('VTIMEZONE for every zone written', () => {
     expect(offsets('Asia/Jerusalem', '2028-03-27T12:00:00Z')).toBe(180)
     expect(offsets('Asia/Tel_Aviv', '2028-03-27T12:00:00Z')).toBe(180)
     expect(offsets('Asia/Jerusalem', '2026-03-28T12:00:00Z')).toBe(180)
+    // Cuba stays on -04 from March 2026 to 2027-11-07 (tzdata 2026f).
+    expect(offsets('America/Havana', '2025-12-01T12:00:00Z')).toBe(-300)
+    expect(offsets('America/Havana', '2026-03-07T12:00:00Z')).toBe(-300)
+    expect(offsets('America/Havana', '2026-03-09T12:00:00Z')).toBe(-240)
+    expect(offsets('America/Havana', '2026-12-01T12:00:00Z')).toBe(-240)
+    expect(offsets('America/Havana', '2027-11-06T12:00:00Z')).toBe(-240)
+    expect(offsets('America/Havana', '2027-11-08T12:00:00Z')).toBe(-300)
+    expect(offsets('America/Havana', '2028-03-11T12:00:00Z')).toBe(-300)
+    expect(offsets('America/Havana', '2028-03-13T12:00:00Z')).toBe(-240)
+    expect(offsets('Cuba', '2026-12-01T12:00:00Z')).toBe(-240)
   })
 
   // The upstream defects behind vtimezoneComponent's corrections
@@ -446,6 +456,12 @@ describe('VTIMEZONE for every zone written', () => {
   test('upstream: timezones-ical-library still starts Israeli summer time on the last Friday of March', () => {
     expect(tzlib_get_ical_block('Asia/Jerusalem')[0]).toContain('BYMONTH=3;BYDAY=-1FR')
   })
+
+  test('upstream: timezones-ical-library still has Cuba fall back in November 2026', () => {
+    const [block] = tzlib_get_ical_block('America/Havana')
+    expect(block).toContain('RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\n')
+    expect(block).not.toContain('UNTIL')
+  })
 })
 
 // Zones the offset test leaves out, and why.
@@ -456,10 +472,16 @@ const PALESTINE_RAMADAN = 'Palestine starts daylight saving after Ramadan, a lun
 // and Bun's ICU tz data predates the change, so the runtime is an hour off
 // from November 2026 on (#1334).
 const CANADA_PERMANENT_DST = 'permanent daylight time since November 2026, which Bun does not know yet'
+// tzdata 2026f kept Cuba on -04 through winter 2026/27. Bun's own ICU data on
+// Linux (CI) predates it, while Bun on macOS reads the system's tzdata, which
+// has it, so comparing with the runtime would pass on one and fail on the
+// other (langmail/platform#1376). The corrections test pins the offsets instead.
+const CUBA_WINTER_2026 = 'no fall back in November 2026 (tzdata 2026f), which Bun on Linux does not know yet'
 const SKIPPED_ZONES: Record<string, string> = {
   'Africa/Casablanca': MOROCCO_RAMADAN,
   'Africa/El_Aaiun': MOROCCO_RAMADAN,
   'America/Edmonton': CANADA_PERMANENT_DST,
+  'America/Havana': CUBA_WINTER_2026,
   'America/Inuvik': CANADA_PERMANENT_DST,
   'America/Vancouver': CANADA_PERMANENT_DST,
   'America/Winnipeg': CANADA_PERMANENT_DST,

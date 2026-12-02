@@ -20,11 +20,45 @@ const TZID_LINE_RE = /^TZID:.*$/mu
 // Morocco's offset: +01, the library's +00 (docs/upstream/timezones-ical-library/morocco-written-as-utc.md).
 const asMorocco = (block: string): string => block.replaceAll('+0000', '+0100').replace('TZNAME:+00', 'TZNAME:+01')
 
+// Cuba keeps -04 from March 2026 to 2027-11-07, then returns to its yearly
+// rule; the library writes only the yearly rule
+// (docs/upstream/timezones-ical-library/havana-winter-2026-not-skipped.md).
+// UNTIL is UTC: 01:00 at -04 and 00:00 at -05 are both 05:00Z.
+const CUBA_RETURNS_TO_YEARLY_RULE = [
+  'BEGIN:STANDARD',
+  'TZNAME:CST',
+  'TZOFFSETFROM:-0400',
+  'TZOFFSETTO:-0500',
+  'DTSTART:20271107T010000',
+  'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+  'END:STANDARD',
+  'BEGIN:DAYLIGHT',
+  'TZNAME:CDT',
+  'TZOFFSETFROM:-0500',
+  'TZOFFSETTO:-0400',
+  'DTSTART:20280312T000000',
+  'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+  'END:DAYLIGHT',
+  'END:VTIMEZONE',
+].join('\r\n')
+const asCuba = (block: string): string =>
+  block
+    .replace(
+      'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\n',
+      'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU;UNTIL=20251102T050000Z\r\n'
+    )
+    .replace(
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\n',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;UNTIL=20260308T050000Z\r\n'
+    )
+    .replace('END:VTIMEZONE', CUBA_RETURNS_TO_YEARLY_RULE)
+
 // The library's blocks that are wrong, by the canonical zone they define, and
 // how to correct them. Each names its file in docs/upstream/timezones-ical-library/.
 const CORRECTIONS: Record<string, (block: string) => string> = {
   'Africa/Casablanca': asMorocco,
   'Africa/El_Aaiun': asMorocco,
+  'America/Havana': asCuba,
   // Israel starts daylight saving on the Friday before the last Sunday of
   // March (jerusalem-dst-start-last-friday.md).
   'Asia/Jerusalem': (block) =>
