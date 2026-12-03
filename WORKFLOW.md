@@ -125,8 +125,9 @@ rejected issues are closed with GitHub's close reason.
   subagents. L is a parent issue: its open questions go to a human like any
   others (`needs-decision`), including whether to build it now. Once a human
   has said to build it and nothing is open, triage splits it into S and M
-  sub-issues, each blocked by the one before. Triage closes the parent
-  when its last sub-issue closes.
+  sub-issues, each blocked by the one before. When the last sub-issue
+  closes as completed, the `close-parents.yml` workflow closes the parent at
+  once; triage closes any other parent whose sub-issues are all closed.
 - **Stages.** The `triage` skill moves an issue from no label, or from a
   waiting label after a reply, to a ready or waiting label, or closes it. A
   maintainer's comment on an unassigned issue runs it again
