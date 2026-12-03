@@ -91,12 +91,14 @@ in its title, and link the old issue. So is one matching a not-planned
 issue whose code has changed since.
 
 File each new proven finding here, one issue each, as type Bug with the
-labels `needs-decision` and `repo:<name>` (create the label if it is
-missing, colour `0e8a16`):
+labels `needs-decision`, `repo:<name>` (create it if it is missing, colour
+`0e8a16`) and `severity:<proposed>`, one of `critical`, `high`, `medium`
+or `low`, the severity the body proposes, so the issue list shows it:
 
 ```bash
 gh api repos/<owner>/<repo>/issues -f title='<title>' -f type=Bug \
-  -f 'labels[]=needs-decision' -f 'labels[]=repo:<name>' -F body=@- --jq .html_url <<'BODY'
+  -f 'labels[]=needs-decision' -f 'labels[]=repo:<name>' \
+  -f 'labels[]=severity:<proposed>' -F body=@- --jq .html_url <<'BODY'
 <body>
 BODY
 ```
