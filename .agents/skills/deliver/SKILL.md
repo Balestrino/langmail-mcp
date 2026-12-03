@@ -138,6 +138,26 @@ ones its Factory section names. What the change then also needs in this
 repository can only follow once that release is live, so file it as an issue
 in the same run.
 
+When the Factory section's **Issues** says an issue here is a finding whose
+fix must not point at it (a private repository tracking flaws in public
+ones), the work happens in the clone that the issue's `repo:<name>` label
+names, and this paragraph replaces the two before it:
+
+- The PR names no issue: no `Closes`, no link, no number, in the PR or in
+  any commit. Its branch, commits, title, description and every reply in
+  the PR review loop describe the change plainly and say nothing that
+  points at a flaw. Its description carries neither the brief's acceptance
+  criteria nor the regression test: its Verification reports only the
+  scanned repository's **Verify**.
+- The commit type is one the scanned repository's Factory section's
+  **Release** releases, so the fix ships.
+- Prove the fix with the regression test from the issue body, and do not
+  commit that test unless the brief is to ship it.
+- Once the PR is open, comment `Fix PR: <url>` on the issue, on its own
+  line, and leave the issue open: what follows the release closes it.
+- A loose end is filed here, never in the scanned repository, until the
+  issue is closed.
+
 A criterion checked with an agent (as the triage skill's brief describes)
 is part of Verify: run the agent eval that the Factory section's **Verify**
 names, in the repository the work is in, with `main`'s server and the
@@ -192,4 +212,7 @@ the PR names the last as "Not now (<where the Priorities are>)".
      never set the whole list), unassign yourself, and stop.
 
 Every comment you post starts with that header and ends with that marker. Never answer your own
-question, merge a PR, or skip a git hook.
+question, merge a PR, or skip a git hook. One exception to merging: a
+finding's PR (5. Build) is merged as `WORKFLOW.md` Merge says, with the same
+calls, once the PR review loop stops clean, because the maintainer's
+decision to ship the finding asked for it.

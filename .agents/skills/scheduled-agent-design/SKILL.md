@@ -40,9 +40,11 @@ from its repository, so what it does is versioned and reviewed like code.
   other repositories alone unless the maintainer names them.
 - **A public repository's routines read text written by strangers,** so they
   get no connectors, an environment without production secrets, and their
-  own repository as the only source.
-- **A routine whose work must not leave its session,** such as one running
-  `security-scan`, has no outcome branch (`outcomes` in the API): an outcome
+  own repository as the only source. A private repository's routine may
+  add a public repository as a further source, to read its code or to open
+  PRs there.
+- **A routine that must not push,** such as one running `security-scan`,
+  has no outcome branch (`outcomes` in the API): an outcome
   branch tells the run where to push. Saving a routine's form in claude.ai
   adds one, so after every save, remove it through the API and read the
   routine back.
@@ -68,4 +70,5 @@ from its repository, so what it does is versioned and reviewed like code.
   opens and pushes fixes. Those fixes follow the PR review loop in
   `WORKFLOW.md`, its limits included. Turn it on when you create a routine
   (`autofix_on_pr_create` in the API). In a public repository anyone can
-  comment on those PRs, so it stays off there.
+  comment on those PRs, so it stays off there, and off for a private
+  repository's routine that opens its PRs in a public one.
