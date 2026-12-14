@@ -57,7 +57,7 @@ Raises `langmail.ParseError` if the input can't be parsed as an email.
 | in_reply_to | list[str] \| None | `In-Reply-To` header values (for threading) |
 | references | list[str] \| None | `References` header values (for threading) |
 | signature | str \| None | Extracted signature, if found |
-| raw_body_length | int | Length of the original body before cleaning |
+| raw_body_length | int | Length of the original body before cleaning, attached emails included |
 | clean_body_length | int | Length of the cleaned body |
 | primary_cta | CallToAction \| None | Primary call-to-action link extracted from the HTML body |
 | thread_messages | list[ThreadMessage] | Quoted reply messages, oldest first |

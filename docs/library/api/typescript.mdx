@@ -62,7 +62,7 @@ Optional fields are declared with `?:` in the generated `.d.ts`, so their type i
 | inReplyTo | string[] \| undefined | `In-Reply-To` header values (for threading) |
 | references | string[] \| undefined | `References` header values (for threading) |
 | signature | string \| undefined | Extracted signature, if found |
-| rawBodyLength | number | Length of the original body before cleaning |
+| rawBodyLength | number | Length of the original body before cleaning, attached emails included |
 | cleanBodyLength | number | Length of the cleaned body |
 | primaryCta | CallToAction \| undefined | Primary call-to-action link extracted from the HTML body |
 | threadMessages | ThreadMessage[] | Quoted reply messages, oldest first |
