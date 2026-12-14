@@ -1,6 +1,6 @@
 {
   "name": "langmail-mcp",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "JMAP MCP server: gives your AI agent the mail, calendar and contacts of your own mailbox.",
   "keywords": [
     "mcp",

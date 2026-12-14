@@ -1,3 +1,11 @@
+## [0.20.2](https://github.com/langmail/langmail-mcp/compare/v0.20.1...v0.20.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **attachments:** free a stalled upload's budget share after a deadline ([#165](https://github.com/langmail/langmail-mcp/issues/165)) ([469e7a2](https://github.com/langmail/langmail-mcp/commit/469e7a25b920b033f6154dc36cfd3257ffba6731)), closes [#155](https://github.com/langmail/langmail-mcp/issues/155)
+* **deps:** bump the bun-minor-and-patch group with 6 updates ([#167](https://github.com/langmail/langmail-mcp/issues/167)) ([4f70f25](https://github.com/langmail/langmail-mcp/commit/4f70f2510661789ba2fb71190a79b2b3d5254803))
+
 ## [0.20.1](https://github.com/langmail/langmail-mcp/compare/v0.20.0...v0.20.1) (2026-12-10)
 
 
