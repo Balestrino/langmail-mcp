@@ -45,3 +45,5 @@ Replaced /Projects/Alpha/notes.md (42 B, text/markdown). The previous contents a
 From a `localFile` upload URL, besides the answers [`upload_files`](/reference/mcp/upload-files) lists:
 
 - `503 busy` — the server is handling too many uploads at once. Nothing was replaced, the URL still works, and a `Retry-After` header says how many seconds to wait before retrying the same URL.
+- `400 incomplete` — the connection dropped mid-upload. Nothing was replaced and the URL is spent.
+- `408 timeout` — the body did not arrive within its deadline, as [`upload_files`](/reference/mcp/upload-files) describes. Nothing was replaced and the URL is spent.

@@ -3,7 +3,13 @@ import { describe, expect, mock, test } from 'bun:test'
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { MAX_FILE_BYTES } from '../files/webdav.ts'
 import { type JmapLive } from '../jmap/index.ts'
-import { createAttachmentUpload, createUploadBudget, type UploadBudget } from './upload.ts'
+import {
+  createAttachmentUpload,
+  createUploadBudget,
+  UPLOAD_MIN_BYTES_PER_SECOND,
+  type UploadBudget,
+  uploadDeadlineMs,
+} from './upload.ts'
 import { createUploadTicketStore, type FileUploadTicketInput, type UploadTicketInput } from './upload-tickets.ts'
 
 const STALWART = 'https://mail.example.com'
@@ -332,10 +338,10 @@ describe('upload budget', () => {
     return { budget, held: () => held }
   }
 
-  const setupBudget = (maxBytes: number) => {
+  const setupBudget = (maxBytes: number, deadlineMs?: (reserved: number) => number) => {
     const tickets = createUploadTicketStore()
     const rec = recording(maxBytes)
-    const upload = createAttachmentUpload(live, tickets, rec.budget)
+    const upload = createAttachmentUpload(live, tickets, { budget: rec.budget, deadlineMs })
     const mintAttachment = () => tickets.mint(INPUT).token
     const mintFile = () =>
       tickets.mint({
@@ -466,6 +472,93 @@ describe('upload budget', () => {
       upload(mintAttachment(), put(new Uint8Array(MAX_ATTACHMENT_BYTES)))
     )
     expect(full.status).toBe(200)
+  })
+
+  // A body that never ends: it sends nothing, or a byte every few milliseconds.
+  // `cancelled` resolves when the server cancels it.
+  const endless = (drip: boolean) => {
+    const { promise: cancelled, resolve } = Promise.withResolvers<void>()
+    let timer: ReturnType<typeof setInterval> | undefined
+    const stream = new ReadableStream<Uint8Array>({
+      cancel: () => {
+        clearInterval(timer)
+        resolve()
+      },
+      start: (controller) => {
+        if (drip) {
+          timer = setInterval(() => controller.enqueue(new Uint8Array([1])), 2)
+        }
+      },
+    })
+    return { cancelled, stream }
+  }
+
+  for (const [name, drip] of [
+    ['sends nothing', false],
+    ['drips a byte at a time', true],
+  ] as const) {
+    test(`a body that ${name} is a 408 timeout that spends the URL and frees its reservation`, async () => {
+      const { held, mintAttachment, tickets, upload } = setupBudget(100, () => 50)
+      const f = stalwartAccepts()
+      const body = endless(drip)
+      const token = mintAttachment()
+      const res = await withFetch(f, () => upload(token, put(body.stream, { 'content-length': '80' })))
+      expect(res.status).toBe(408)
+      // Released by the time the answer goes out, not when the connection closes.
+      expect(held()).toBe(0)
+      const answer = (await res.json()) as { error: string; message: string }
+      expect(answer.error).toBe('timeout')
+      expect(answer.message).toContain('nothing was stored')
+      expect(answer.message).toContain('now used; call upload_attachments')
+      expect(tickets.lookup(token)).toBeNull()
+      expect(f).not.toHaveBeenCalled()
+      await body.cancelled
+    })
+  }
+
+  test('once the deadline frees the budget, an upload refused as busy goes through', async () => {
+    const { mintAttachment, upload } = setupBudget(10, () => 50)
+    const f = stalwartAccepts()
+    await withFetch(f, async () => {
+      const stalled = upload(mintAttachment(), put(endless(false).stream, { 'content-length': '8' }))
+      const token = mintAttachment()
+      expect((await upload(token, put('abc', { 'content-length': '3' }))).status).toBe(503)
+      expect((await stalled).status).toBe(408)
+      expect((await upload(token, put('abc', { 'content-length': '3' }))).status).toBe(200)
+    })
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  test('a slow body that finishes before its deadline is stored', async () => {
+    const { mintFile, upload } = setupBudget(100, () => 1000)
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        await Bun.sleep(5)
+        if (sent === 5) {
+          controller.close()
+          return
+        }
+        sent += 1
+        controller.enqueue(new Uint8Array([sent]))
+      },
+    })
+    const res = await withFetch(
+      mock(() => Promise.resolve(new Response(null, { status: 201 }))),
+      () => upload(mintFile(), put(stream, { 'content-length': '5' }))
+    )
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { size: number }).size).toBe(5)
+  })
+
+  test('the deadline leaves an upload at the minimum rate time to finish, at every size up to the limits', () => {
+    const sizes = [0, 1, 1024 * 1024, MAX_ATTACHMENT_BYTES, MAX_FILE_BYTES]
+    for (const size of sizes) {
+      const sending = (size / UPLOAD_MIN_BYTES_PER_SECOND) * 1000
+      expect(uploadDeadlineMs(size)).toBeGreaterThanOrEqual(sending + 30_000)
+    }
+    // Not unbounded: a stalled full-size upload is let go within 5 minutes.
+    expect(uploadDeadlineMs(Math.max(MAX_ATTACHMENT_BYTES, MAX_FILE_BYTES))).toBeLessThanOrEqual(5 * 60_000)
   })
 
   test('one full-size upload works on an idle server, for attachments and for files', async () => {

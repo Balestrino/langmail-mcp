@@ -17,7 +17,15 @@
 // (langmail/langmail-mcp#142): each upload reserves its declared size, or the
 // ticket's limit when it declares none, before its ticket is spent, and an
 // upload that does not fit is turned away with `503 busy` and a URL that still
-// works, so many uploads at once cannot run the server out of memory.
+// works, so many uploads at once cannot run the server out of memory. Reading
+// a body has a deadline that grows with its reservation
+// (langmail/langmail-mcp#155): a body that stalls or trickles in is answered
+// `408 timeout` once it passes, and its reservation comes back then, so a few
+// stalled uploads cannot hold the budget for as long as their connections
+// stay open. The deadline lives here, not in the entrypoints, because Bun.serve
+// does not bound how long a body may take, node:http only at 5 minutes by
+// default, and an idle timeout never fires on a body that sends a byte now and
+// then.
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { conditionHeaders, MAX_FILE_BYTES, unansweredWrite, writeStatusMessage } from '../files/webdav.ts'
@@ -60,6 +68,15 @@ export const UPLOAD_BUDGET_BYTES = 200 * 1024 * 1024
 
 // Seconds a `busy` answer asks the client to wait before retrying.
 const BUSY_RETRY_SECONDS = 5
+
+// How long reading a body may take: a fixed allowance for connection setup
+// and a slow start, plus the reserved bytes at a rate any working link beats
+// (about 40 seconds for 1 MB, under 5 minutes for 25 MB).
+const UPLOAD_DEADLINE_BASE_MS = 30_000
+export const UPLOAD_MIN_BYTES_PER_SECOND = 100 * 1024
+
+export const uploadDeadlineMs = (reserved: number): number =>
+  UPLOAD_DEADLINE_BASE_MS + Math.ceil((reserved / UPLOAD_MIN_BYTES_PER_SECOND) * 1000)
 
 export interface UploadBudget {
   release(bytes: number): void
@@ -213,26 +230,66 @@ const writeFile = async (ticket: FileUploadTicket, bytes: Uint8Array): Promise<R
   )
 }
 
-// The body, or null once it runs past `limit` — read chunk by chunk, so an
-// upload that lied about (or omitted) its Content-Length is cut off at what it
-// reserved rather than buffered whole.
-const readCapped = async (body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array | null> => {
+const TIMED_OUT = Symbol('timed out')
+
+// The body; null once it runs past `limit`, read chunk by chunk, so an upload
+// that lied about (or omitted) its Content-Length is cut off at what it
+// reserved rather than buffered whole; TIMED_OUT once `deadlineMs` passes. At
+// the deadline the body is cancelled, which ends the pending read whether or
+// not the client ever sends again; a body left unfinished otherwise is
+// cancelled too, so what it buffered is let go.
+const readCapped = async (
+  body: ReadableStream<Uint8Array>,
+  limit: number,
+  deadlineMs: number
+): Promise<Uint8Array | null | typeof TIMED_OUT> => {
+  const reader = body.getReader()
+  // Not awaited: a stalled source may never settle its cancel, and the answer
+  // must not wait for it. Cancelling an errored stream rejects.
+  const cancel = () => reader.cancel().catch(() => undefined)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    cancel()
+  }, deadlineMs)
   const chunks: Uint8Array[] = []
   let total = 0
-  for await (const chunk of body) {
-    total += chunk.byteLength
-    if (total > limit) {
-      return null
+  let finished = false
+  try {
+    while (true) {
+      const next = await reader.read()
+      if (timedOut) {
+        return TIMED_OUT
+      }
+      if (next.done) {
+        finished = true
+        return Buffer.concat(chunks)
+      }
+      total += next.value.byteLength
+      if (total > limit) {
+        return null
+      }
+      chunks.push(next.value)
     }
-    chunks.push(chunk)
+  } finally {
+    clearTimeout(timer)
+    if (!(finished || timedOut)) {
+      cancel()
+    }
   }
-  return Buffer.concat(chunks)
+}
+
+export interface AttachmentUploadOptions {
+  // Defaults to the process budget.
+  budget?: UploadBudget
+  // How long reading a body of the reserved size may take; defaults to uploadDeadlineMs.
+  deadlineMs?: (reserved: number) => number
 }
 
 export const createAttachmentUpload = (
   live: JmapLive,
   tickets: UploadTicketStore,
-  budget: UploadBudget = processBudget
+  { budget = processBudget, deadlineMs = uploadDeadlineMs }: AttachmentUploadOptions = {}
 ): AttachmentUpload => {
   return async (token, req) => {
     // Unknown, used, and expired tokens are indistinguishable on purpose.
@@ -256,7 +313,7 @@ export const createAttachmentUpload = (
       if (!ticket) {
         return notFound()
       }
-      return await redeem(live, ticket, req, reserved)
+      return await redeem(live, ticket, req, reserved, deadlineMs(reserved))
     } finally {
       budget.release(reserved)
     }
@@ -264,10 +321,16 @@ export const createAttachmentUpload = (
 }
 
 // Read the body, at most `reserved` bytes of it, and store it as the ticket says.
-const redeem = async (live: JmapLive, ticket: UploadTicket, req: Request, reserved: number): Promise<Response> => {
-  let bytes: Uint8Array | null
+const redeem = async (
+  live: JmapLive,
+  ticket: UploadTicket,
+  req: Request,
+  reserved: number,
+  deadlineMs: number
+): Promise<Response> => {
+  let bytes: Uint8Array | null | typeof TIMED_OUT
   try {
-    bytes = req.body ? await readCapped(req.body, reserved) : new Uint8Array()
+    bytes = req.body ? await readCapped(req.body, reserved, deadlineMs) : new Uint8Array()
   } catch (err) {
     // The client went away mid-PUT (reset, curl killed). Routine on a flaky
     // network, so a warn and a plain answer rather than the server's
@@ -279,6 +342,18 @@ const redeem = async (live: JmapLive, ticket: UploadTicket, req: Request, reserv
         message: `The upload was cut off before it finished, so nothing was stored. ${usedNow(ticket)}`,
       },
       400
+    )
+  }
+  if (bytes === TIMED_OUT) {
+    logger.warn({ deadlineMs, reserved, status: 408 }, 'upload body timed out')
+    return json(
+      {
+        error: 'timeout',
+        message:
+          `The upload did not finish within ${Math.ceil(deadlineMs / 1000)} seconds, so nothing was stored. ` +
+          usedNow(ticket),
+      },
+      408
     )
   }
   if (!bytes) {
