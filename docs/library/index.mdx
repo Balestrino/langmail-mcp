@@ -27,7 +27,7 @@ Raw emails are noisy. They contain quoted reply chains, signatures, tracking pix
 langmail removes it in two steps. `preprocess()` parses the raw email and strips everything irrelevant. `toLlmContext()` renders the result as a clean, deterministic text block for a prompt.
 
 - **HTML to Markdown:** converts HTML email bodies to clean Markdown, keeping their semantic structure and stripping tracking pixels.
-- **Hidden-text removal:** drops text the reader never sees, such as `display:none` preheaders and `font-size:0` prompt injections, so it never reaches your model.
+- **Hidden-text removal:** drops text the reader never sees, such as `display:none` preheaders and `font-size:0` prompt injections, whether hidden inline or by the email's own `<style>` rules, so it never reaches your model.
 - **Reply detection:** identifies and removes quoted content from Gmail, Outlook, Apple Mail and non-standard clients.
 - **Signature stripping:** removes email signatures and trailing footer boilerplate (unsubscribe links, "You are receiving this", the sender's address) with heuristic pattern matching, without machine learning or training data.
 - **CTA extraction:** finds the primary call to action by its position and structure, and returns it as structured data your model can act on.
