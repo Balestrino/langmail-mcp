@@ -38,7 +38,7 @@ output.
 
 CI runs all of them on every pull request, the docs checks only when `docs/`
 changes, and scans each of the pull request's commits for secrets with
-gitleaks (`.github/workflows/secrets.yml`).
+gitleaks (`.github/workflows/secret-scan.yml`, from langmail/factory).
 
 A change to a tool's name, description, schema or result also needs an
 agent eval before and after (`docs/evals.md`), because unit tests do not show
