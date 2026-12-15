@@ -106,6 +106,8 @@ export const TOOL_ACCESS = {
   upload_files: 'no-send',
 
   // everything
+  approve_bookings: 'everything',
+  decline_or_cancel_bookings: 'everything',
   forward_message: 'everything',
   reply_to_message: 'everything',
   respond_to_event: 'everything',

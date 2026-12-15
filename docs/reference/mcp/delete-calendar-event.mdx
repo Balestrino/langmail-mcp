@@ -10,6 +10,8 @@ By default this deletes the **entire** event — for a recurring event, every oc
 
 It returns what was cancelled and whether attendees are notified. To change an event instead, use [`update_calendar_event`](/reference/mcp/update-calendar-event).
 
+A meeting someone booked through the user's booking page is cancelled with [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings), which tells the booker and frees the time. When the mail server has booking pages for the account, this tool refuses the event of a booking that is confirmed, waiting for approval or waiting for a new time and not over yet, and changes nothing. A booked meeting that is over can be deleted here.
+
 ## Parameters
 
 <ParamField body="uid" type="string" required>
@@ -58,6 +60,7 @@ At the access level Change, never send, the server registers a narrowed form of 
 
 ## Errors
 
+- `Event <uid> is the meeting <booker> booked through the user’s booking page (booking <id>). Nothing was deleted. Use decline_or_cancel_bookings with that id: it tells the booker and frees the time.` — the event belongs to an active booking.
 - `Event not found: <uid>` — no event with that UID in the target calendar.
 - `Event <uid> is not a recurring series; omit recurrenceId to delete it.` — `recurrenceId` was given for a one-off event.
 - `This series is all-day; pass recurrenceId as the occurrence's date …` / `This series is not all-day; …` — the `recurrenceId` has the wrong form for the series: all-day series take a date, timed series a date-time.

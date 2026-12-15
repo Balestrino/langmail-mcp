@@ -11,12 +11,16 @@ export {
   type BookingCall,
   type BookingPageRecord,
   type BookingRecord,
+  type BookingSetResult,
   type BookingStatus,
+  type BookingStatusChange,
   type BookingsFilter,
   type BookingsResult,
   bookingAvailable,
   bookingPagesGet,
+  bookingsGet,
   bookingsQuery,
+  bookingsSetStatus,
 } from './booking.ts'
 export {
   addressBookCreate,

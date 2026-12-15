@@ -1,0 +1,41 @@
+---
+title: "approve_bookings"
+description: "Approve booking requests waiting for the user's approval; each booker gets the confirmation and the invitation."
+keywords: ["approve_bookings", "approve booking", "booking request", "confirm booking", "approval", "booking page", "mcp tool"]
+---
+
+Approves one or several booking requests that wait for the user's approval, so "approve Anna's booking" and "approve all of them" are one call. A booking page with approval on holds every new booking until the user answers it.
+
+Each approved booking is confirmed on the calendar, and the mail server emails the booker the confirmation and the invitation, with the user's note if one is given. A booking that is already confirmed is reported as such and nothing is sent again.
+
+It takes the booking ids [`list_bookings`](/reference/mcp/list-bookings) prints; `status: waiting_for_approval` there lists the requests. To decline a request or cancel a booking, use [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings). A booking request is not an invitation: [`respond_to_event`](/reference/mcp/respond-to-event) answers invitations.
+
+The tool is offered only when the mail server has booking pages for the account (Stalwart 1.3 or later, with booking turned on), and only at the access level Everything. It is annotated as outward but not destructive (`openWorldHint: true`, `destructiveHint: false`): it emails the booker but removes nothing. The agent confirms which bookings with the user first, unless the user already named exactly these.
+
+## Parameters
+
+<ParamField body="bookings" type="string[]" required>
+  The ids of the bookings, 1 to 50, as `list_bookings` prints them, or as [`list_calendar_events`](/reference/mcp/list-calendar-events) prints them on a booked meeting. Duplicates are collapsed.
+</ParamField>
+
+<ParamField body="message" type="string">
+  A note to the bookers, up to 1000 characters, sent with the confirmation. Without it, no note is sent.
+</ParamField>
+
+## Example
+
+```json Call
+{ "bookings": ["jtm19u9uabqa", "jtm193ywacaa"], "message": "Looking forward to it" }
+```
+
+```text Result
+Approved 1 of 2 booking(s).
+- jtm19u9uabqa (Anna Example <anna@example.org>, Tue, 16 Jun 2026, 11:00 Europe/Berlin (2026-06-16T09:00:00Z)): approved; the booker gets the confirmation and the invitation.
+- jtm193ywacaa (Ben Example <ben@example.org>, Thu, 18 Jun 2026, 10:00 Europe/Berlin (2026-06-18T08:00:00Z)): already confirmed; nothing was sent.
+```
+
+Every booking gets a line. One that cannot be approved says why and is left as it is: declined or cancelled, expired, its time already passed, the booker has not confirmed their email address yet, or the booker was asked for another time. An id that matches no booking is reported as not found.
+
+## Errors
+
+The call is an error only when no booking was approved or already confirmed; the result then lists each booking with the reason, as above.

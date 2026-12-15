@@ -253,9 +253,10 @@ never from guessing at environment variables.
 | Contact tools and instructions describe a book collected from mail headers and attendees | Worded without it; `search_contacts` reads every address book, and when no card matches, the From, To and Cc of the newest 50 messages whose headers match, outside Junk and Trash. People found there come back marked as not saved as a contact; nothing is written | That book does not exist there, so a person the user has only exchanged mail with has no card |
 | `delete_contact` says `merge_contacts` keeps a contact's history | Says it keeps its addresses, phone numbers and notes | No interaction history is collected |
 
-`list_booking_pages` and `list_bookings` are offered when the Stalwart has
-booking pages for the account (1.3 or later, with booking turned on), in both
-modes. Over stdio the server checks once, at start, so turning booking on
+`list_booking_pages`, `list_bookings`, `approve_bookings` and
+`decline_or_cancel_bookings` are offered when the Stalwart has booking pages
+for the account (1.3 or later, with booking turned on), in both modes; the
+last two at `everything` only. Over stdio the server checks once, at start, so turning booking on
 later needs a restart; over HTTP it checks every five minutes.
 
 No self-hosted tool text names Langmail: a staged draft waits in the Drafts
@@ -284,7 +285,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, and `smoke-agent-booking`, which seeds booking pages and bookings (Stalwart 1.3 or later). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, and `smoke-agent-booking` and `smoke-agent-booking-actions`, which seed booking pages and bookings (Stalwart 1.3 or later; the second at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types

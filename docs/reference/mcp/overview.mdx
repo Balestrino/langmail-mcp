@@ -1,7 +1,7 @@
 ---
 title: "MCP server overview"
 sidebarTitle: "Overview"
-description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 65 tools."
+description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 67 tools."
 keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 ---
 
@@ -11,7 +11,7 @@ keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 | Transport | Streamable HTTP |
 | Authorization | OAuth 2.1 bearer token — see [How authorization works](/connect/authorization) |
 | Server name | `langmail-mcp` |
-| Surface | 65 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
+| Surface | 67 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
 
 The server is stateless: every request is authenticated independently, and all tools operate on the mailbox of the user who granted the token.
 
@@ -119,8 +119,10 @@ Writes to contacts are durable: the address book syncs to every device connected
 | [`respond_to_event`](/reference/mcp/respond-to-event) | RSVP to an invitation — accept, decline, or tentative |
 | [`list_booking_pages`](/reference/mcp/list-booking-pages) | List the user's booking pages with their public links, lengths and state |
 | [`list_bookings`](/reference/mcp/list-bookings) | List who booked the user through their booking pages, when, and what waits for approval |
+| [`approve_bookings`](/reference/mcp/approve-bookings) | Approve booking requests; each booker gets the confirmation and invitation |
+| [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings) | Decline booking requests or cancel booked meetings, telling each booker and freeing the time |
 
-`list_booking_pages` and `list_bookings` are offered only when the mail server has booking pages for the account.
+The four booking tools are offered only when the mail server has booking pages for the account, and `approve_bookings` and `decline_or_cancel_bookings` only at Everything.
 
 ### Tasks — read-write
 
@@ -176,8 +178,8 @@ Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so 
 | Read-only | `readOnlyHint: true` | `search_emails`, `get_email`, `preview_email`, `get_thread`, `download_attachment`, `download_email`, `get_draft`, `list_drafts`, `preview_mail_rule`, `list_mail_rules`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_booking_pages`, `list_bookings`, `list_tasks`, `list_files`, `read_file`, `download_files`, `check_domain` |
 | Account write | both hints `false` | `create_draft`, `upload_attachments`, `save_file`, `upload_files`, `create_folder`, `move_files`, `copy_files`, `rename_file`, `save_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `add_email_addresses`, `set_default_from` |
 | Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar`, `remove_email_addresses`, `replace_file`, `delete_files` |
-| Outward write | `openWorldHint: true` | `create_calendar_event`, `respond_to_event` |
-| Outward destructive | both hints `true` | `send_draft`, `reply_to_message`, `forward_message`, `create_mail_rule`, `update_mail_rule`, `update_calendar_event`, `delete_calendar_event`, `unsubscribe_from_list`, `share_calendar` |
+| Outward write | `openWorldHint: true` | `create_calendar_event`, `respond_to_event`, `approve_bookings` |
+| Outward destructive | both hints `true` | `send_draft`, `reply_to_message`, `forward_message`, `create_mail_rule`, `update_mail_rule`, `update_calendar_event`, `delete_calendar_event`, `unsubscribe_from_list`, `share_calendar`, `decline_or_cancel_bookings` |
 
 Staging is deliberately distinguishable from sending on the hints alone: `create_draft` is an account write, `send_draft` is outward destructive. `update_draft` counts as destructive because editing a draft replaces the message — the previous version does not come back, and the draft being edited need not be one the agent wrote.
 
@@ -195,7 +197,7 @@ The server offers an agent the tools of one access level. Each level adds tools 
 |---|---|---|---|
 | Read only | `read-only` | Read the account: search, read, preview, download, list, read files | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_booking_pages`, `list_bookings`, `list_tasks`, `list_files`, `read_file`, `download_files`, `check_domain` |
 | Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, save, organize and delete files and make folders, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share, manage the addresses on an own domain | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact`, `add_email_addresses`, `set_default_from`, `remove_email_addresses`, `save_file`, `upload_files`, `create_folder`, `replace_file`, `move_files`, `copy_files`, `rename_file`, `save_attachments`, `delete_files` |
-| Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event` |
+| Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, answer and cancel bookings, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event`, `approve_bookings`, `decline_or_cancel_bookings` |
 
 At Change, never send, five tools have a narrowed form that handles only what stays in the account. The update and delete tools refuse a stored event or rule that already reaches other people:
 

@@ -1,24 +1,32 @@
-// What list_booking_pages, list_bookings and list_calendar_events' booking
-// marker share: the reads behind them, and whether the server offers booking
+// What the booking tools and list_calendar_events' booking marker share: the
+// reads and writes behind them, and whether the server offers booking
 // to an account at all, which decides whether those tools are offered
 // (mcp/handler.ts).
 
 import { type AccountTimeZoneResolver } from '../caldav/account-settings.ts'
 import {
   type BookingPageRecord,
+  type BookingRecord,
+  type BookingSetResult,
+  type BookingStatusChange,
   type BookingsFilter,
   type BookingsResult,
   bearerAuthorization,
   bookingAvailable,
   bookingPagesGet,
+  bookingsGet,
   bookingsQuery,
+  bookingsSetStatus,
   type JmapLive,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 
 export interface BookingDeps {
   bookings: (token: string, filter?: BookingsFilter) => Promise<BookingsResult>
+  get: (token: string, ids: string[]) => Promise<{ bookings: BookingRecord[]; notFound: string[] }>
   pages: (token: string) => Promise<BookingPageRecord[]>
+  // Stalwart emails the booker on each change.
+  setStatus: (token: string, changes: BookingStatusChange[]) => Promise<BookingSetResult>
   // The account's time zone, or null for UTC.
   timeZone: (token: string) => Promise<string | null>
 }
@@ -30,7 +38,9 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
   }
   return {
     bookings: async (token, filter) => bookingsQuery(await call(token), filter),
+    get: async (token, ids) => bookingsGet(await call(token), ids),
     pages: async (token) => bookingPagesGet(await call(token)),
+    setStatus: async (token, changes) => bookingsSetStatus(await call(token), changes),
     timeZone: resolveTimeZone,
   }
 }

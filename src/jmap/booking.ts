@@ -288,6 +288,64 @@ export const bookingsQuery = async (
   return { bookings, capped }
 }
 
+// The bookings with these ids; an id Stalwart does not know is in notFound.
+export const bookingsGet = async (
+  { authorization, session }: BookingCall,
+  ids: string[]
+): Promise<{ bookings: BookingRecord[]; notFound: string[] }> => {
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [['x:Booking/get', { accountId: accountId(session), ids, properties: BOOKING_PROPERTIES }, '0']],
+      using: USING,
+    }
+  )
+  const got = methodResponse<{ list?: RawBooking[]; notFound?: string[] }>(resp, 'x:Booking/get', '0')
+  return { bookings: got.list?.map(toBooking) ?? [], notFound: got.notFound ?? [] }
+}
+
+export interface BookingStatusChange {
+  // The note Stalwart puts in its email to the booker; null clears an
+  // earlier one, which Stalwart would otherwise keep and send again.
+  hostMessage: string | null
+  id: string
+  status: 'cancelled' | 'confirmed' | 'declined'
+}
+
+export interface BookingSetResult {
+  notUpdated: { description: string | null; id: string; type: string }[]
+  updated: string[]
+}
+
+// Moves bookings to a new status in one x:Booking/set. Stalwart refuses a
+// transition it does not allow (invalidProperties) and emails the booker on
+// each one it makes.
+export const bookingsSetStatus = async (
+  { authorization, session }: BookingCall,
+  changes: BookingStatusChange[]
+): Promise<BookingSetResult> => {
+  if (changes.length === 0) {
+    return { notUpdated: [], updated: [] }
+  }
+  const update = Object.fromEntries(changes.map((c) => [c.id, { hostMessage: c.hostMessage, status: c.status }]))
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    { methodCalls: [['x:Booking/set', { accountId: accountId(session), update }, '0']], using: USING }
+  )
+  const set = methodResponse<{
+    notUpdated?: Record<string, { description?: unknown; type?: unknown }> | null
+    updated?: Record<string, unknown> | null
+  }>(resp, 'x:Booking/set', '0')
+  return {
+    notUpdated: Object.entries(set.notUpdated ?? {}).map(([id, err]) => ({
+      description: str(err.description),
+      id,
+      type: str(err.type) ?? 'unknown',
+    })),
+    updated: Object.keys(set.updated ?? {}),
+  }
+}
+
 // The answers that mean "this server has no booking for this account": a
 // Stalwart before 1.3 does not know the method or the capability, and one with
 // booking turned off forbids it. Anything else (a 5xx, a rate limit, a

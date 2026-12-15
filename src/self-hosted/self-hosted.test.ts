@@ -37,6 +37,7 @@ let stalwartUrl: string
 // --- outbound recording ----------------------------------------------------
 
 const SELF_HOSTED_INSTRUCTIONS = buildInstructions({
+  booking: false,
   domains: false,
   level: 'everything',
   mode: 'self-hosted',

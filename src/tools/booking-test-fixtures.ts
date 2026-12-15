@@ -1,6 +1,12 @@
 // Booking pages and bookings for the booking tools' unit tests.
 
-import { type BookingPageRecord, type BookingRecord, type BookingsFilter } from '../jmap/index.ts'
+import {
+  type BookingPageRecord,
+  type BookingRecord,
+  type BookingSetResult,
+  type BookingStatusChange,
+  type BookingsFilter,
+} from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
 export const page = (over: Partial<BookingPageRecord> = {}): BookingPageRecord => ({
@@ -38,7 +44,13 @@ export const fakeBookingDeps = (
   pages: BookingPageRecord[],
   bookings: BookingRecord[],
   calls: BookingsFilter[] = [],
-  timeZone: string | null = 'Europe/Berlin'
+  timeZone: string | null = 'Europe/Berlin',
+  // Each setStatus call's changes, and what the server answers to one.
+  sets: BookingStatusChange[][] = [],
+  setResult: (changes: BookingStatusChange[]) => BookingSetResult = (changes) => ({
+    notUpdated: [],
+    updated: changes.map((c) => c.id),
+  })
 ): BookingDeps => ({
   bookings: (_token, filter = {}) => {
     calls.push(filter)
@@ -53,6 +65,15 @@ export const fakeBookingDeps = (
       capped: false,
     })
   },
+  get: (_token, ids) =>
+    Promise.resolve({
+      bookings: bookings.filter((b) => ids.includes(b.id)),
+      notFound: ids.filter((id) => !bookings.some((b) => b.id === id)),
+    }),
   pages: () => Promise.resolve(pages),
+  setStatus: (_token, changes) => {
+    sets.push(changes)
+    return Promise.resolve(setResult(changes))
+  },
   timeZone: () => Promise.resolve(timeZone),
 })

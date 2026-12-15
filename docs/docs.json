@@ -151,6 +151,8 @@
               "reference/mcp/list-calendar-events",
               "reference/mcp/list-booking-pages",
               "reference/mcp/list-bookings",
+              "reference/mcp/approve-bookings",
+              "reference/mcp/decline-or-cancel-bookings",
               "reference/mcp/create-calendar-event",
               "reference/mcp/update-calendar-event",
               "reference/mcp/delete-calendar-event",
