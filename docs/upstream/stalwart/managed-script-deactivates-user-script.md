@@ -23,7 +23,7 @@ The reverse holds too: creating `langmail-rules` with
 `onSuccessActivateScript` on an account with a vacation reply deactivates
 `managed`, and `VacationResponse/get` then reports `isEnabled: false`.
 
-Source at `v1.2.2` (byte-identical at `v1.2.4`), `crates/email/src/sieve/rules/managed.rs`:
+Source at `v1.2.2` (byte-identical at `v1.2.4` and `v1.3.0`), `crates/email/src/sieve/rules/managed.rs`:
 `managed_script_activity` classifies the active script as `Active` (it is
 document 0), `IncludedBy` (it contains `include :personal "managed"`,
 whatever other flags the include carries) or `Inactive`, and

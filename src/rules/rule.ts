@@ -28,7 +28,7 @@ import { toLabelKeyword } from '../jmap/index.ts'
 // ours (MANAGED_INCLUDE).
 export const RULES_SCRIPT_NAME = 'langmail-rules'
 
-// Stalwart 1.2 keeps a user's vacation reply, WebUI mail rules and blocked
+// Since 1.2, Stalwart keeps a user's vacation reply, WebUI mail rules and blocked
 // senders in its own read-only script, `managed`, and activates `managed` over
 // any active script that does not include it. Including it keeps both running,
 // and Stalwart then leaves ours active. `:optional` because an account that

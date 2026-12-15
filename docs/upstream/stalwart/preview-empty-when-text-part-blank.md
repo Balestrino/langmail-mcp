@@ -43,9 +43,9 @@ Not reported yet. Searched the support portal ("preview empty
 multipart/alternative", "JMAP preview empty html") and GitHub issues
 ("preview empty", "preview html"): no match.
 
-Root cause: at `v1.1.1`, `v1.2.2` and `v1.2.4`, `crates/email/src/message/metadata/build.rs`
+Root cause: at `v1.1.1`, `v1.2.2`, `v1.2.4` and `v1.3.0`, `crates/email/src/message/metadata/build.rs`
 (lines 203-207) stores `message.root().body_preview(PREVIEW_LENGTH)`.
-`body_preview` in `mail-parser` 1.0.1, 1.0.3 and 1.0.4, the version 1.2.4 locks (`src/view/message.rs`, line 635, byte-identical from 1.0.3 to 1.0.4)
+`body_preview` in `mail-parser` 1.0.1, 1.0.3, 1.0.4 and 1.0.5, the version 1.3.0 locks (`src/view/message.rs`, line 635, byte-identical from 1.0.3 to 1.0.5)
 takes the first `text_body` part whenever the message has any text part
 (`text_len` counts parts, not bytes) and falls back to the html part only
 when there is none, so an empty text part wins over a full html part.

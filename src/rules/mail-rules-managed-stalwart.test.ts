@@ -1,4 +1,4 @@
-// E2E against a REAL Stalwart 1.2: MCP mail rules keep running next to
+// E2E against a REAL Stalwart (1.2 or later): MCP mail rules keep running next to
 // Stalwart's own read-only `managed` Sieve script, which holds the user's
 // vacation reply, WebUI mail rules and blocked senders. Stalwart allows one
 // active script and activates `managed` over any active script that does not
