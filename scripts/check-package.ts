@@ -26,6 +26,14 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startFakeStalwart } from '../src/test-support/fake-stalwart.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
+
+// `bun run` puts node_modules/.bin first on PATH, where semantic-release's
+// npm plugin hoists an npm of its own. Someone installing the package uses
+// the npm their Node ships, so the check packs and starts it with that one.
+process.env.PATH = (process.env.PATH ?? '')
+  .split(path.delimiter)
+  .filter((dir) => path.basename(dir) !== '.bin' || path.basename(path.dirname(dir)) !== 'node_modules')
+  .join(path.delimiter)
 const USERNAME = 'alice'
 const PASSWORD = 'app-pass'
 const MCP_TOKEN = 'check-package-secret'

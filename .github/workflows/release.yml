@@ -239,10 +239,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # npm 11.5 or later publishes with OIDC; Node 24 ships it.
+      # semantic-release 26 and its plugins need Node 26.13 or later. They
+      # publish with the npm 12 @semantic-release/npm brings, over OIDC.
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
       - run: bun install --frozen-lockfile
       - name: Release
         id: release
