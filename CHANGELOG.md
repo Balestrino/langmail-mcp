@@ -1,3 +1,9 @@
+# [1.1.0](https://github.com/langmail/langmail-mcp/compare/v1.0.0...v1.1.0) (2026-12-15)
+
+### Features
+
+* **booking:** agents create and delete booking pages ([#204](https://github.com/langmail/langmail-mcp/issues/204)) ([2e67776](https://github.com/langmail/langmail-mcp/commit/2e677765c4d2f2482ab4ec4ab2ab761d7d987ad3)), closes [#187](https://github.com/langmail/langmail-mcp/issues/187)
+
 # [1.0.0](https://github.com/langmail/langmail-mcp/compare/v0.22.1...v1.0.0) (2026-12-15)
 
 ### Bug Fixes
