@@ -1,3 +1,19 @@
+# [1.0.0](https://github.com/langmail/langmail-mcp/compare/v0.22.1...v1.0.0) (2026-12-15)
+
+### Bug Fixes
+
+* load remote images in previews when the server runs under Node ([#201](https://github.com/langmail/langmail-mcp/issues/201)) ([f3d6972](https://github.com/langmail/langmail-mcp/commit/f3d6972fc758508d6953437f62ef27787341bf1e)), closes [#194](https://github.com/langmail/langmail-mcp/issues/194)
+
+### Features
+
+* **update_task:** move the due date of any repeating task ([#203](https://github.com/langmail/langmail-mcp/issues/203)) ([bda9f77](https://github.com/langmail/langmail-mcp/commit/bda9f77e7b356bf5e156e4fb8606543a8e3ae44a)), closes [#126](https://github.com/langmail/langmail-mcp/issues/126)
+
+### BREAKING CHANGES
+
+* **update_task:** changing the due date of a repeating task now needs
+  occurrences ("this" or "this-and-following"), also for a plain series
+  that moved as a whole before.
+
 ## [0.22.1](https://github.com/langmail/langmail-mcp/compare/v0.22.0...v0.22.1) (2026-12-15)
 
 ### Bug Fixes
