@@ -100,7 +100,7 @@
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
     "ical-generator": "^11.1.3",
-    "langmail": "^0.14.0",
+    "langmail": "^0.16.0",
     "mammoth": "^1.13.1",
     "pino": "^10.4.0",
     "read-excel-file": "^9.3.25",

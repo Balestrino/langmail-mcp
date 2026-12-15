@@ -40,6 +40,8 @@ Attachments (2):
 
 `Folders:` names the folders the message is in, the same way [`search_emails`](/reference/mcp/search-emails) hits do. The standard places carry their place name (Inbox, Archive, Sent, Drafts, Junk, Trash) and any other folder its own name. It is left out when the folder listing fails. `Cc:` appears only when the message has CC recipients; `Tags:` only when the message carries an email type or sub-agent label. A message without a text body returns `(no text body)` in place of the body.
 
+An email attached to the message (a forward sent as an attachment) is shown in the body too, after a `---------- Attached message ---------` line with its From, Date, Subject and To, and its file is still listed under attachments.
+
 The attachments section lists every file part with its filename, media type, human-readable size, and the `blobId` handle that [`download_attachment`](/reference/mcp/download-attachment) takes. Parts marked `inline` are images referenced by the HTML body (logos, signatures, tracking pixels) rather than genuine documents. Messages without attachments omit the section entirely — and the bytes themselves are never returned by this tool. For the message's raw source (an `.eml` with every header), use [`download_email`](/reference/mcp/download-email).
 
 <Note>

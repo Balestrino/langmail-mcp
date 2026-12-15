@@ -14,7 +14,7 @@
         "fast-xml-parser": "^5.12.1",
         "fflate": "^0.8.4",
         "ical-generator": "^11.1.3",
-        "langmail": "^0.14.0",
+        "langmail": "^0.16.0",
         "mammoth": "^1.13.1",
         "pino": "^10.4.0",
         "read-excel-file": "^9.3.25",
@@ -618,17 +618,17 @@
 
     "jszip": ["jszip@3.10.2", "", { "dependencies": { "lie": "~3.3.0", "pako": "~1.0.2", "readable-stream": "~2.3.6", "setimmediate": "^1.0.5" } }, "sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ=="],
 
-    "langmail": ["langmail@0.14.0", "", { "optionalDependencies": { "langmail-darwin-arm64": "0.14.0", "langmail-darwin-x64": "0.14.0", "langmail-linux-arm64-gnu": "0.14.0", "langmail-linux-x64-gnu": "0.14.0", "langmail-win32-x64-msvc": "0.14.0" } }, "sha512-3Dt+o1qQ8cmF5pCtiKOD/qmp7SYCsNFdURIaWMLBc+r50wtNvWWSPLg2+5+vePRG/XYo+90zJn42CSeQrdB/EQ=="],
+    "langmail": ["langmail@0.16.0", "", { "optionalDependencies": { "langmail-darwin-arm64": "0.16.0", "langmail-darwin-x64": "0.16.0", "langmail-linux-arm64-gnu": "0.16.0", "langmail-linux-x64-gnu": "0.16.0", "langmail-win32-x64-msvc": "0.16.0" } }, "sha512-2mLs96jt+0Mbm1hb5bDPDko7XEWULQb+uFTH/PiEFiaUpyTRfMRUny/wGgt2H4AW7koZCOAjZ2f7ebY0aniJyA=="],
 
-    "langmail-darwin-arm64": ["langmail-darwin-arm64@0.14.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-vb6g0S4C9hVnPoCNQVcgsCfyWb+Of8Y1rD0pFmDjAF4r3eoymFGRWPhf4rAyH4ibv7d/hhqz5ZhJ6LFusVZh8A=="],
+    "langmail-darwin-arm64": ["langmail-darwin-arm64@0.16.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-qQLKlO3QaQVFZhxa9HvVPpPUZHrtsgLflA9zH6KMHrdaDvnSN6pkH5URxldh0Qh+1+M8gpJSsoyjROVeIPd/dA=="],
 
-    "langmail-darwin-x64": ["langmail-darwin-x64@0.14.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-jCANaFFpIxR43gLMrT0sm0VudtRM/+KbuiTFAomoORBNGHxNRCJuUbLdPQLhHwhKWxC3+RcI1Aa5zTliW1CqBQ=="],
+    "langmail-darwin-x64": ["langmail-darwin-x64@0.16.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-kHkZOrI2p7h2kxFI9oqHTonf9H4DWIYUrcgGJ4Y3jJ6l+1+aFAPmR2/wsTPyM27gW5oJBYAIQ0bpTECt6vWgAw=="],
 
-    "langmail-linux-arm64-gnu": ["langmail-linux-arm64-gnu@0.14.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-ydl3jfrGieBwuEG8f4q424MuC+ZQqrBtCmvcwnVEzihXZgMd3gArBYlIepD2vGCdLdeVLfPM/tpJTUky3qeVoA=="],
+    "langmail-linux-arm64-gnu": ["langmail-linux-arm64-gnu@0.16.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-rKCBlqCQrCLkAYsFoovr6gn3slfiwOqIADNsN452AqkeTAYDMWicOtLUk5VPcKudThFdECIMaF9WFNzgw+I+RA=="],
 
-    "langmail-linux-x64-gnu": ["langmail-linux-x64-gnu@0.14.0", "", { "os": "linux", "cpu": "x64" }, "sha512-3euRGm451RhHE7Ed0Xvg0XynLiDeWtQRYeps4TNuT4gD6lxrOwNDvRLvVY7JuS1l4KH1VACg5wUbzkwQrXfucA=="],
+    "langmail-linux-x64-gnu": ["langmail-linux-x64-gnu@0.16.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-Z4x35xJvjQ6u5k3SZ7Uykz9zFVMJg8000IlumLknq0+6oNfXd/X0YrL8JFFlgujqfBUWWTHtO+b+6tVKQh+AIg=="],
 
-    "langmail-win32-x64-msvc": ["langmail-win32-x64-msvc@0.14.0", "", { "os": "win32", "cpu": "x64" }, "sha512-Lpr4iuQTvCezuQRNfFDWUIyYB9/9iz1TmAJ+Xt9V+/b4HL8SRMHz9XwU6bb8m23mtgOWpvM5OOyWkck+qcJXRA=="],
+    "langmail-win32-x64-msvc": ["langmail-win32-x64-msvc@0.16.0", "", { "os": "win32", "cpu": "x64" }, "sha512-Pxao4E+YDbPViCLUyQO61PM2GtpiiOm7kxZrHCwf6nH8GnNYnrgWEkpiIQvnmgwr7aW7k/P2CMHXIIpNgm6eww=="],
 
     "launder": ["launder@1.7.2", "", { "dependencies": { "dayjs": "^1.11.23" } }, "sha512-DLg3HPnHUfBi5/MxMLmJD12dmlMpFEC2HgMW6vkZ/9JR0RU00kXoRGvDxAvFmdO0o610OA77i4FgNTLucmhDVg=="],
 
