@@ -15,7 +15,7 @@
 //   6. Answer CardDAV requests that name no vCard version with 3.0, as
 //      infra/bootstrap/19-address-book.json.tmpl does in production: iPhone
 //      Contacts reads 4.0 as Latin-1.
-//   7. Clear any stored Enterprise license and template overrides, as
+//   7. Clear any stored Enterprise license and license API key, as
 //      infra/bootstrap/12-enterprise.json.tmpl does in production: Stalwart runs
 //      as Community Edition (docs/adr/0022-stalwart-runs-as-community-edition.md).
 //   8. With STALWART_OIDC_ISSUER_URL set (process-compose does), make Better Auth
@@ -377,9 +377,8 @@ interface EnterpriseRecord {
 
 // Mirror infra/bootstrap/12-enterprise.json.tmpl: Stalwart runs as Community
 // Edition, so no license or license API key is stored (ADR 0022). Any stored
-// one is cleared, together with the calendar template overrides that only a
-// license makes effective (13-calendar-scheduling, 14-calendar-alarm), so dev
-// matches prod. Takes effect on config load — the caller restarts.
+// one is cleared so dev matches prod. Takes effect on config load — the caller
+// restarts.
 async function applyCommunityEdition(s: Resolved): Promise<boolean> {
   const { payload, error } = await call(s, 'x:Enterprise/get', {
     ids: ['singleton'],
@@ -393,11 +392,7 @@ async function applyCommunityEdition(s: Resolved): Promise<boolean> {
   if (!licensed) {
     return false
   }
-  // The license goes last: the early return above keys on it, so a run cut
-  // short after the templates is finished by the next one.
-  await setSingleton(s, 'x:CalendarScheduling', { emailTemplate: null, httpRsvpTemplate: null })
-  await setSingleton(s, 'x:CalendarAlarm', { template: null })
-  await setSingleton(s, 'x:Enterprise', { licenseKey: { '@type': 'None' }, apiKey: { '@type': 'None' }, logo: null })
+  await setSingleton(s, 'x:Enterprise', { licenseKey: { '@type': 'None' }, apiKey: { '@type': 'None' } })
   console.log('Enterprise license cleared; Stalwart runs as Community Edition.')
   return true
 }
