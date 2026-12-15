@@ -1,3 +1,9 @@
+# [0.21.0](https://github.com/langmail/langmail-mcp/compare/v0.20.2...v0.21.0) (2026-12-15)
+
+### Features
+
+* **booking:** list booking pages and bookings ([#181](https://github.com/langmail/langmail-mcp/issues/181)) ([b11e241](https://github.com/langmail/langmail-mcp/commit/b11e241eb435f2ce1d228681c5a631be8ece7e8b)), closes [#170](https://github.com/langmail/langmail-mcp/issues/170)
+
 ## [0.20.2](https://github.com/langmail/langmail-mcp/compare/v0.20.1...v0.20.2) (2026-12-14)
 
 
