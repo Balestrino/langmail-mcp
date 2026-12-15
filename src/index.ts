@@ -24,6 +24,7 @@ import { logger } from './logger/index.ts'
 import { createMcpHandler } from './mcp/handler.ts'
 import { logObservabilityConfig } from './observability/config.ts'
 import { describeError } from './observability/errors.ts'
+import { makeBookingAvailability } from './tools/booking-common.ts'
 
 initErrorTracking('mcp')
 
@@ -67,6 +68,7 @@ const routes = createRoutes({
   calendarFeed: calendarFeedFromEnv(internalAuth, STALWART_URL),
   imageProxy: createImageProxy(imageTokens),
   mcpHandler: createMcpHandler({
+    bookingAvailable: makeBookingAvailability(jmapLive),
     ...(internalAuth
       ? { calendarShares: makeCalendarShareStore(internalAuth), customDomains: makeCustomDomainStore(internalAuth) }
       : {}),

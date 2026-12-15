@@ -365,6 +365,11 @@ export const fetchEvents = async (cfg: CalDavConfig, p: FetchEventsParams): Prom
       fetchOptions: deadline(),
       headers: authHeaders(cfg, p.token),
       ...(p.timeRange ? { timeRange: p.timeRange } : {}),
+      // tsdav keeps only hrefs with `.ics` by default, but Stalwart names the
+      // events it makes itself (a booking's meeting, one made over JMAP)
+      // without it. The query answers only VEVENT objects, so every href it
+      // returns is an event.
+      urlFilter: (url) => url.length > 0,
     })
   } catch (err) {
     if (isEmptyCollectionError(err)) {

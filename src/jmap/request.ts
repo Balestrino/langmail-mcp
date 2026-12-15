@@ -15,7 +15,12 @@ export interface JmapCall {
   authorization: string
 }
 
-export const jmapCall = async <T extends JmapResponse>(ctx: JmapCall, body: JmapRequest): Promise<T> => {
+export const jmapCall = async <T extends JmapResponse>(
+  ctx: JmapCall,
+  body: JmapRequest,
+  // A shorter deadline than the default, for a call something else waits on.
+  timeoutMs?: number
+): Promise<T> => {
   const res = await fetch(ctx.apiUrl, {
     body: JSON.stringify(body),
     headers: {
@@ -23,7 +28,7 @@ export const jmapCall = async <T extends JmapResponse>(ctx: JmapCall, body: Jmap
       'content-type': 'application/json',
     },
     method: 'POST',
-    signal: jmapTimeoutSignal(),
+    signal: jmapTimeoutSignal(timeoutMs),
   })
   if (res.status !== 200) {
     throw new JmapError(res.status, `jmap request returned ${res.status}`)

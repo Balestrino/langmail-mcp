@@ -20,6 +20,7 @@ import { makeJmapLive } from '../jmap/index.ts'
 import { initErrorTracking } from '../logger/error-tracking.ts'
 import { logger } from '../logger/index.ts'
 import { createMcpHandler, createMcpServerFactory, type McpHandlerConfig, type ServerContext } from '../mcp/handler.ts'
+import { makeBookingAvailability } from '../tools/booking-common.ts'
 import { checkStalwartCredentials } from './check-credentials.ts'
 import { basicAuthorization, defaultPublicUrl, parseSelfHostedConfig } from './config.ts'
 import { type Listener, listen } from './listen.ts'
@@ -88,7 +89,9 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   const { port } = server
   const publicUrl = config.publicUrl ?? defaultPublicUrl(config.host, port)
 
+  const bookingAvailable = makeBookingAvailability(jmapLive)
   const mcpConfig: McpHandlerConfig = {
+    bookingAvailable,
     imageTokens,
     live: jmapLive,
     mode: 'self-hosted',
@@ -105,7 +108,9 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
     const authCtx = { ...ctx, exp: 0 }
     handleMcp = (req) => handler(req, authCtx)
   } else {
-    const mcpServer = createMcpServerFactory(mcpConfig)(ctx)
+    // One session for the life of the process: booking is checked once, at
+    // start; turning it on later needs a restart.
+    const mcpServer = createMcpServerFactory(mcpConfig)({ ...ctx, booking: await bookingAvailable(ctx.token) })
     const transport = new StdioServerTransport(opts.stdin, opts.stdout)
     await mcpServer.connect(transport)
     closeStdio = () => mcpServer.close()

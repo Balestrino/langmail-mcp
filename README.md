@@ -255,7 +255,8 @@ Vulnerabilities: [`SECURITY.md`](https://github.com/langmail/langmail-mcp/blob/m
 
 Mail (search, read whole conversations, file, mark, trash, download, preview
 as a rendered page, unsubscribe), drafts and sending, calendars and events,
-contacts and birthdays, and the Sieve rules that file incoming mail. A staged
+contacts and birthdays, booking pages and who booked them (Stalwart 1.3 or
+later), and the Sieve rules that file incoming mail. A staged
 draft waits in the Drafts folder, so you can also review and send it from your
 mail app.
 
@@ -284,6 +285,8 @@ mail app.
 | `create_calendar` | No | `no-send` |
 | `update_calendar` | No | `no-send` |
 | `list_calendar_events` | Yes | `read-only` |
+| `list_booking_pages` | Yes | `read-only` |
+| `list_bookings` | Yes | `read-only` |
 | `create_calendar_event` | No | `no-send` |
 | `update_calendar_event` | No | `no-send` |
 | `delete_calendar_event` | No | `no-send` |

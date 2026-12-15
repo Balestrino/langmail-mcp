@@ -173,6 +173,11 @@ export const startFakeStalwart = async (opts: { password: string; username: stri
         return Response.json({
           methodResponses: body.methodCalls.map(([name, args, id]) => {
             jmapCalls.push({ args, name })
+            // A Stalwart before 1.3, without booking pages: the booking
+            // tools stay out, as on a server without an account.
+            if (name.startsWith('x:Booking')) {
+              return ['error', { type: 'unknownMethod' }, id]
+            }
             return [name, emptyResponse(args), id]
           }),
           sessionState: 's',

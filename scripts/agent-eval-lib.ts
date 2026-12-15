@@ -23,7 +23,7 @@
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 const JMAP_USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail']
@@ -616,7 +616,8 @@ let lastToolCalls: number | null = null
 const mcpConfig = (stdio?: StdioServer): { cleanup: () => void; path: string; toolPrefix: string } => {
   const url = evalMcpUrl
   if (!(url || stdio)) {
-    return { cleanup: () => undefined, path: '.mcp.json', toolPrefix: LANGMAIL_TOOL }
+    // Absolute, so it holds for an agent started in another directory (`cwd`).
+    return { cleanup: () => undefined, path: resolve('.mcp.json'), toolPrefix: LANGMAIL_TOOL }
   }
   const dir = mkdtempSync(join(tmpdir(), 'agent-eval-mcp-'))
   const path = join(dir, 'mcp.json')
@@ -637,9 +638,12 @@ export interface StdioServer {
 // message of that conversation. `stdio`: see mcpConfig. `allowedTools`: tools
 // the agent may use besides the server's, such as `Bash(curl:*)` for an eval
 // that uploads a local file; leave out for an agent that only has the server.
+// `cwd`: the directory the agent starts in, such as an empty one for a request
+// this repository's own AGENTS.md would otherwise answer ("what waits for my
+// approval?").
 export const runAgent = (
   prompt: string,
-  opts: { allowedTools?: string[]; resume?: string; stdio?: StdioServer } = {}
+  opts: { allowedTools?: string[]; cwd?: string; resume?: string; stdio?: StdioServer } = {}
 ): Trajectory => {
   const config = mcpConfig(opts.stdio)
   try {
@@ -661,6 +665,7 @@ export const runAgent = (
         ...(opts.resume ? ['--resume', opts.resume] : []),
       ],
       {
+        ...(opts.cwd ? { cwd: opts.cwd } : {}),
         // Belt and braces with --strict-mcp-config: no claude.ai connectors.
         env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
         stderr: 'inherit',

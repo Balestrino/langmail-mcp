@@ -149,6 +149,8 @@
               "reference/mcp/share-calendar",
               "reference/mcp/stop-sharing-calendar",
               "reference/mcp/list-calendar-events",
+              "reference/mcp/list-booking-pages",
+              "reference/mcp/list-bookings",
               "reference/mcp/create-calendar-event",
               "reference/mcp/update-calendar-event",
               "reference/mcp/delete-calendar-event",

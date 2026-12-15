@@ -33,6 +33,7 @@ import { makeLiveApplyIo, makeMailRulesApplier } from '../rules/apply.ts'
 import { makeLiveSieveIo, makeMailRulesStore } from '../rules/store.ts'
 import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
+import { type BookingAvailability, makeLiveDeps as makeBookingDeps } from '../tools/booking-common.ts'
 import { makeLiveCalendarSharingDeps } from '../tools/calendar-share-common.ts'
 import { registerCheckDomain } from '../tools/check-domain.ts'
 import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '../tools/complete-tasks.ts'
@@ -67,9 +68,12 @@ import { registerForwardMessage } from '../tools/forward-message.ts'
 import { registerGetDraft } from '../tools/get-draft.ts'
 import { makeLiveDeps as makeGetEmailDeps, registerGetEmail } from '../tools/get-email.ts'
 import { makeLiveDeps as makeGetThreadDeps, registerGetThread } from '../tools/get-thread.ts'
+import { registerListBookingPages } from '../tools/list-booking-pages.ts'
+import { registerListBookings } from '../tools/list-bookings.ts'
 import {
   makeLiveDeps as makeListCalendarEventsDeps,
   registerListCalendarEvents,
+  withBookingMarkers,
 } from '../tools/list-calendar-events.ts'
 import { registerListCalendars } from '../tools/list-calendars.ts'
 import { registerListDrafts } from '../tools/list-drafts.ts'
@@ -120,6 +124,11 @@ import { buildInstructions } from './instructions.ts'
 import { instrumentToolLogging } from './tool-logging.ts'
 
 export interface McpHandlerConfig {
+  // Whether the server offers booking pages to the account behind a
+  // credential (booking-common.ts). createMcpHandler asks it per request and
+  // offers list_booking_pages and list_bookings only on a yes; left out, the
+  // two are never offered.
+  bookingAvailable?: BookingAvailability
   // The calendar shares share_calendar, stop_sharing_calendar and
   // list_calendars work on; undefined without Auth's internal endpoints,
   // which leaves the two sharing tools out.
@@ -156,7 +165,9 @@ export interface McpHandlerConfig {
 // builds it per request from the validated bearer (AuthContext); the
 // self-hosted one builds it once from its settings. `access` is the level the
 // agent was connected at: the server offers only that level's tools.
-export type ServerContext = Pick<AuthContext, 'access' | 'principal' | 'token' | 'userId'>
+// `booking` says whether the account has booking pages: the booking tools
+// are registered only then.
+export type ServerContext = Pick<AuthContext, 'access' | 'principal' | 'token' | 'userId'> & { booking?: boolean }
 
 // Builds a fresh McpServer with the tool surface of one context's access level. The
 // deps behind it (JMAP session cache, replay cache, send guard) are built once
@@ -199,6 +210,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const createCalendarDeps = makeCreateCalendarDeps(caldavCfg)
   const updateCalendarDeps = makeUpdateCalendarDeps(caldavCfg)
   const listCalendarEventsDeps = makeListCalendarEventsDeps(caldavCfg)
+  const bookingDeps = makeBookingDeps(jmapLive, resolveTimeZone)
+  const listCalendarEventsWithBookings = withBookingMarkers(listCalendarEventsDeps, bookingDeps)
   const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone, jmapLive)
   const createTaskDeps = makeCreateTaskDeps(caldavCfg, resolveTimeZone, jmapLive)
   const completeTasksDeps = makeCompleteTasksDeps(caldavCfg, resolveTimeZone)
@@ -333,7 +346,15 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     }
     registerCreateCalendar(server, createCalendarDeps, () => ctx.token)
     registerUpdateCalendar(server, updateCalendarDeps, () => ctx.token)
-    registerListCalendarEvents(server, listCalendarEventsDeps, () => ctx.token)
+    registerListCalendarEvents(
+      server,
+      ctx.booking ? listCalendarEventsWithBookings : listCalendarEventsDeps,
+      () => ctx.token
+    )
+    if (ctx.booking) {
+      registerListBookingPages(server, bookingDeps, () => ctx.token)
+      registerListBookings(server, bookingDeps, () => ctx.token)
+    }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(server, updateCalendarEventDeps, () => ctx.token, ctx.access, mode)
     registerDeleteCalendarEvent(server, deleteCalendarEventDeps, () => ctx.token, ctx.access, mode)
@@ -416,14 +437,18 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   }
 }
 
-export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) =>
-  serveOverHttp(createMcpServerFactory(cfg))
+export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
+  const serve = serveOverHttp(createMcpServerFactory(cfg))
+  const { bookingAvailable } = cfg
+  return async (req, ctx) =>
+    serve(req, { ...ctx, booking: bookingAvailable ? await bookingAvailable(ctx.token) : false })
+}
 
 // The Streamable HTTP side of createMcpHandler, for a caller that builds its
 // servers itself (self-hosted/unconfigured.ts).
 export const serveOverHttp = (
-  buildServer: (ctx: AuthContext) => McpServer
-): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
+  buildServer: (ctx: AuthContext & Pick<ServerContext, 'booking'>) => McpServer
+): ((req: Request, ctx: AuthContext & Pick<ServerContext, 'booking'>) => Promise<Response>) => {
   return async (req, ctx) => {
     const server = buildServer(ctx)
 

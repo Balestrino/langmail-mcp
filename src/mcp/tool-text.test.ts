@@ -32,6 +32,7 @@ interface Tool {
 
 const listTools = async (access: AccessLevel, selfHosted: boolean): Promise<Tool[]> => {
   const handler = createMcpHandler({
+    bookingAvailable: async () => true,
     calendarShares: fakeShareStore(),
     customDomains: fakeDomainStore(),
     ...(selfHosted ? { mode: 'self-hosted' as const } : {}),
@@ -89,6 +90,7 @@ const RETURNS_OTHERS_TEXT = [
   'search_contacts',
   'merge_contacts',
   'list_upcoming_birthdays',
+  'list_bookings',
   'list_calendar_events',
   'respond_to_event',
   'list_tasks',

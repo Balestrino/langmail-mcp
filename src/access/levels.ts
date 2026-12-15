@@ -50,6 +50,8 @@ export const TOOL_ACCESS = {
   get_draft: 'read-only',
   get_email: 'read-only',
   get_thread: 'read-only',
+  list_booking_pages: 'read-only',
+  list_bookings: 'read-only',
   list_calendar_events: 'read-only',
   list_calendars: 'read-only',
   list_drafts: 'read-only',

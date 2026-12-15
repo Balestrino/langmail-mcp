@@ -1,6 +1,6 @@
 // The hosted server's tool surface, pinned: every tool's name, title,
 // description, annotations and input schema, plus the server instructions, with
-// and without calendar sharing. A change to what agents see on the hosted
+// and without calendar sharing (with sharing, booking pages are on too). A change to what agents see on the hosted
 // server shows up as a snapshot diff, so it is a decision rather than a side
 // effect of work on another mode. Regenerate with `bun test --update-snapshots`
 // only when the hosted change is intended.
@@ -18,7 +18,9 @@ import { createMcpHandler } from './handler.ts'
 
 const handler = (sharing: boolean, selfHosted = false) =>
   createMcpHandler({
-    ...(sharing ? { calendarShares: fakeShareStore(), customDomains: fakeDomainStore() } : {}),
+    ...(sharing
+      ? { bookingAvailable: async () => true, calendarShares: fakeShareStore(), customDomains: fakeDomainStore() }
+      : {}),
     ...(selfHosted ? { mode: 'self-hosted' as const } : {}),
     imageTokens: createImageProxyStore(),
     live: makeJmapLive('https://mail.example.com'),

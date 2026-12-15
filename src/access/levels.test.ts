@@ -42,10 +42,11 @@ const build = createMcpServerFactory({
   uploadTickets: createUploadTicketStore(),
 })
 
-// The tools a server built for `access` registered, with their annotations,
+// The tools a server built for `access` registered, for an account with
+// booking pages, with their annotations,
 // read off the McpServer without a transport.
 const registeredTools = (access: AccessLevel): Record<string, { annotations?: ToolRiskAnnotations }> => {
-  const server = build({ access, principal: 'user@example.com', token: 'token', userId: 'user_123' })
+  const server = build({ access, booking: true, principal: 'user@example.com', token: 'token', userId: 'user_123' })
   return (server as unknown as { _registeredTools: Record<string, { annotations?: ToolRiskAnnotations }> })
     ._registeredTools
 }

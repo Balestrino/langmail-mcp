@@ -20,9 +20,11 @@ interface ListedTool {
   name: string
 }
 
-// tools/list on the self-hosted server, as a client at `everything` sees it.
+// tools/list on the self-hosted server, as a client at `everything` sees it
+// on a Stalwart with booking pages.
 export const listSelfHostedTools = async (): Promise<ListedTool[]> => {
   const handler = createMcpHandler({
+    bookingAvailable: async () => true,
     imageTokens: createImageProxyStore(),
     live: makeJmapLive('https://mail.example.com'),
     mode: 'self-hosted',

@@ -238,9 +238,12 @@ describe('self-hosted over http', () => {
     const { listenUrl } = await startHttp(['--access', 'read-only'])
 
     const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
-    // check_domain is read-only but hosted only: it needs Langmail's Auth service.
+    // check_domain is read-only but hosted only: it needs Langmail's Auth
+    // service. The booking tools need a Stalwart with booking pages, which the
+    // fake is not (booking-gate.test.ts offers them).
+    const absent = new Set<ToolName>(['check_domain', 'list_booking_pages', 'list_bookings'])
     const expected = (Object.keys(TOOL_ACCESS) as ToolName[])
-      .filter((tool) => allows('read-only', tool) && tool !== 'check_domain')
+      .filter((tool) => allows('read-only', tool) && !absent.has(tool))
       .sort()
     assert.deepEqual(tools.map((tool) => tool.name).sort(), expected)
 

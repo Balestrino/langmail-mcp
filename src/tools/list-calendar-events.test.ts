@@ -3,7 +3,13 @@ import { describe, expect, test } from 'bun:test'
 import { type FetchEventsParams } from '../caldav/client.ts'
 import { buildInvite } from '../caldav/ical.ts'
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
-import { type ListCalendarEventsArgs, listCalendarEvents, listCalendarEventsInput } from './list-calendar-events.ts'
+import { booking, fakeBookingDeps, page } from './booking-test-fixtures.ts'
+import {
+  type ListCalendarEventsArgs,
+  listCalendarEvents,
+  listCalendarEventsInput,
+  withBookingMarkers,
+} from './list-calendar-events.ts'
 
 const CAL = 'https://m/dav/cal/u/default/'
 
@@ -692,5 +698,54 @@ describe('listCalendarEvents — showAs', () => {
     expect(txt).toContain('showAs: free')
     const other = await listWindow([freeOverride], '2026-10-06T00:00:00+02:00', '2026-10-07T00:00:00+02:00')
     expect(other).not.toContain('showAs')
+  })
+})
+
+describe('listCalendarEvents booking marker', () => {
+  const objects = [
+    event('stalwart-booking-1@example.com', 'Intro call', '2026-06-12T09:00:00Z', '2026-06-12T09:30:00Z'),
+    event('team@langmail.me', 'Team sync', '2026-06-12T11:00:00Z', '2026-06-12T12:00:00Z'),
+  ]
+
+  test('marks an event made by a booking with its id, page and status', async () => {
+    const deps = {
+      ...makeDeps(account(), objects),
+      bookingMarkers: () =>
+        Promise.resolve(
+          new Map([['stalwart-booking-1@example.com', { id: 'bk1', page: 'Intro call', status: 'awaitingApproval' }]])
+        ),
+    }
+    const txt = (await listCalendarEvents(deps, { args: {}, token: 'tok' })).content[0]?.text ?? ''
+    expect(txt).toContain('booking: bk1, booked through Intro call (waiting for the user’s approval)')
+    expect(txt.match(/booking: /gu)?.length).toBe(1)
+  })
+
+  test('a failed booking read leaves the events listed and unmarked', async () => {
+    const deps = { ...makeDeps(account(), objects), bookingMarkers: () => Promise.reject(new Error('down')) }
+    const result = await listCalendarEvents(deps, { args: {}, token: 'tok' })
+    expect(result.isError).toBeUndefined()
+    expect(result.content[0]?.text).toContain('2 event(s)')
+    expect(result.content[0]?.text).not.toContain('booking:')
+  })
+})
+
+describe('withBookingMarkers', () => {
+  test('the newest booking on an event names it', async () => {
+    const deps = withBookingMarkers(
+      makeDeps(account(), []),
+      fakeBookingDeps(
+        [page()],
+        [
+          booking({ id: 'new', start: '2026-06-20T09:00:00Z', status: 'confirmed' }),
+          booking({ id: 'old', start: '2026-06-10T09:00:00Z', status: 'cancelled' }),
+        ]
+      )
+    )
+    const markers = await deps.bookingMarkers?.('tok')
+    expect(markers?.get('stalwart-booking-1@example.com')).toEqual({
+      id: 'new',
+      page: 'Intro call',
+      status: 'confirmed',
+    })
   })
 })
