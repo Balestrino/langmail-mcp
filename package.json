@@ -39,7 +39,7 @@
     "LICENSE-MIT"
   ],
   "scripts": {
-    "build": "tsc --noEmit && tsc --noEmit -p src/email-render/viewer",
+    "build": "bun run typecheck && bun run build:package",
     "build:package": "bun run scripts/build-package.ts",
     "check": "biome check .",
     "check:fix": "biome check --write .",

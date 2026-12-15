@@ -115,8 +115,10 @@ call inline.
 
 - `bun install`: installs into `node_modules/` and writes `bun.lock`.
 - `bun test`: the unit suite.
-- `bun run typecheck` (also `build`): `tsc --noEmit` for the server and the
-  email viewer. The image runs from source, so there is no compile step.
+- `bun run typecheck`: `tsc --noEmit` for the server and the email viewer.
+  The hosted image runs it and runs from source, so it has no compile step.
+- `bun run build`: `typecheck`, then `build:package`, so a clone that builds
+  the repository has the package's `bin`, `dist/langmail-mcp.js`.
 - `bun run check` / `check:fix`: Biome with the Ultracite preset.
 - `bun run start:self-hosted`: the self-hosted server from source
   (`docs/self-hosted.md`).

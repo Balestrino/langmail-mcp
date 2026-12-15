@@ -23,7 +23,7 @@ COPY --chown=appuser:appuser tsconfig.json ./
 COPY --chown=appuser:appuser src ./src
 
 # Type-check, as the monorepo's turbo build did before the move
-RUN bun run build
+RUN bun run typecheck
 
 # Switch to non-root user
 USER appuser
