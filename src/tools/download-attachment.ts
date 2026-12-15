@@ -16,7 +16,8 @@ import {
   emailGetDetail,
   type JmapLive,
 } from '../jmap/index.ts'
-import { READ_ONLY } from './annotations.ts'
+import { ACCOUNT_WRITE, READ_ONLY } from './annotations.ts'
+import { type FileDelivery, FOLDER_SAFETY, folderFailureText, LINKS, noLinksResult, savedLine } from './delivery.ts'
 import { formatSize, shellSafeFilename } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -40,6 +41,8 @@ export const downloadAttachmentInput = z.object(downloadAttachmentShape)
 export type DownloadAttachmentArgs = z.infer<typeof downloadAttachmentInput>
 
 export interface DownloadAttachmentDeps {
+  // A link (the default), the shared folder, or neither (delivery.ts).
+  delivery?: FileDelivery
   emailGetDetail: (p: EmailGetDetailParams) => Promise<EmailDetailRecord[]>
   mintTicket: (input: TicketInput) => string
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
@@ -77,6 +80,21 @@ export const downloadAttachment = async (
   // Canonical name/type come from the message itself, never client input.
   const name = part.name ?? 'attachment'
   const type = part.type ?? 'application/octet-stream'
+  const delivery = deps.delivery ?? LINKS
+  if (delivery.saveToFolder) {
+    try {
+      const saved = await delivery.saveToFolder(
+        { accountId, authorization, blobId: args.blobId, name, type },
+        'attachment'
+      )
+      return textResult(`Saved ${name} to the shared folder:\n${savedLine(saved, type)}\n${FOLDER_SAFETY}`)
+    } catch (error) {
+      return errorResult(folderFailureText(error))
+    }
+  }
+  if (!delivery.links) {
+    return noLinksResult('saved', "To keep the attachment in the user's file storage instead, use save_attachments.")
+  }
   const ticket = deps.mintTicket({ accountId, authorization, blobId: args.blobId, name, type })
   const url = `${deps.publicUrl}/attachments/${ticket}`
 
@@ -92,12 +110,36 @@ export const downloadAttachment = async (
 
 // --- live-deps wiring ----------------------------------------------------
 
-export const makeLiveDeps = (live: JmapLive, tickets: TicketStore, publicUrl: string): DownloadAttachmentDeps => ({
+export const makeLiveDeps = (
+  live: JmapLive,
+  tickets: TicketStore,
+  publicUrl: string,
+  delivery: FileDelivery = LINKS
+): DownloadAttachmentDeps => ({
+  delivery,
   emailGetDetail: async (p) => emailGetDetail({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   mintTicket: tickets.mint,
   publicUrl,
   resolveAccountId: live.resolveAccountId,
 })
+
+const LINK_DESCRIPTION =
+  'Get a short-lived download URL for one email attachment, identified ' +
+  'by the emailId + blobId that search_emails, get_thread, or get_email lists. The result is metadata ' +
+  'plus an HTTPS URL — never the file content. Save the file to disk ' +
+  "out-of-band, e.g. `curl -sS -o '<filename>' '<url>'`; do not fetch " +
+  'the URL into the conversation, the file may be large. The URL ' +
+  `expires after ${TICKET_TTL_HOURS} hours — re-call this tool for a fresh one. ` +
+  'For the whole message as an .eml file use download_email instead; to keep attachments in the ' +
+  "user's file storage use save_attachments."
+
+const FOLDER_DESCRIPTION =
+  "Save one email attachment to the user's computer, into the folder the user shares with this server, " +
+  'identified by the emailId + blobId that search_emails, get_thread, or get_email lists. The result is the ' +
+  'path where the user finds the file on their computer, never the file content; tell the user that path. ' +
+  'An existing file is never overwritten: a taken name gets " (2)", " (3)" … before its extension. ' +
+  "For the whole message as an .eml file use download_email instead; to keep attachments in the user's file " +
+  'storage use save_attachments.'
 
 // --- MCP registration ----------------------------------------------------
 
@@ -109,16 +151,8 @@ export const registerDownloadAttachment = (
   server.registerTool(
     'download_attachment',
     {
-      annotations: READ_ONLY,
-      description:
-        'Get a short-lived download URL for one email attachment, identified ' +
-        'by the emailId + blobId that search_emails, get_thread, or get_email lists. The result is metadata ' +
-        'plus an HTTPS URL — never the file content. Save the file to disk ' +
-        "out-of-band, e.g. `curl -sS -o '<filename>' '<url>'`; do not fetch " +
-        'the URL into the conversation, the file may be large. The URL ' +
-        `expires after ${TICKET_TTL_HOURS} hours — re-call this tool for a fresh one. ` +
-        'For the whole message as an .eml file use download_email instead; to keep attachments in the ' +
-        "user's file storage use save_attachments.",
+      annotations: deps.delivery?.saveToFolder ? ACCOUNT_WRITE : READ_ONLY,
+      description: deps.delivery?.saveToFolder ? FOLDER_DESCRIPTION : LINK_DESCRIPTION,
       inputSchema: z.object(downloadAttachmentShape),
       title: 'Download attachment',
     },

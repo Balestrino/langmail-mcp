@@ -66,10 +66,11 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   }
 
   // The listener comes first: the tools mint links under its URL, and over
-  // stdio with no port set it takes whatever port is free.
+  // stdio with no port set it takes whatever port is free. With links off,
+  // it serves no ticket route, and over stdio there is none.
   let handleMcp: ((req: Request) => Promise<Response>) | undefined
   const routes = createSelfHostedRoutes({
-    tickets: ticketRoutes,
+    ...(config.links ? { tickets: ticketRoutes } : {}),
     ...(config.transport === 'http' && config.authToken
       ? {
           mcp: {
@@ -80,23 +81,33 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
         }
       : {}),
   })
-  let server: Listener
-  try {
-    server = await listen({ fetch: routes, host: config.host, onError: internalError, port: config.port ?? 0 })
-  } catch (error) {
-    return cannotListen(config.host, config.port ?? 0, error)
+  let server: Listener | undefined
+  if (config.links || config.transport === 'http') {
+    try {
+      server = await listen({ fetch: routes, host: config.host, onError: internalError, port: config.port ?? 0 })
+    } catch (error) {
+      return cannotListen(config.host, config.port ?? 0, error)
+    }
   }
-  const { port } = server
-  const publicUrl = config.publicUrl ?? defaultPublicUrl(config.host, port)
+  const listenUrl = server ? defaultPublicUrl(config.host, server.port) : undefined
+  // Without a listener no link is minted that opens: the download and upload
+  // tools say so (tools/delivery.ts). preview_email's links still point here
+  // (https://github.com/langmail/langmail-mcp/issues/196).
+  const publicUrl = config.publicUrl ?? listenUrl ?? defaultPublicUrl(config.host, 80)
+  const stopListener = async (): Promise<void> => {
+    await server?.stop()
+  }
 
   const bookingAvailable = makeBookingAvailability(jmapLive)
   const mcpConfig: McpHandlerConfig = {
     bookingAvailable,
     imageTokens,
+    links: config.links,
     live: jmapLive,
     mode: 'self-hosted',
     publicUrl,
     recordAgentActivity: () => Promise.resolve(),
+    ...(config.sharedFolder ? { sharedFolder: config.sharedFolder } : {}),
     stalwartUrl: config.stalwartUrl,
     tickets,
     uploadTickets,
@@ -117,27 +128,34 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
     // The client closing stdin ends the session: stop the listener too.
     mcpServer.server.onclose = () => {
       closeStdio = undefined
-      server.stop().then(
+      stopListener().then(
         () => opts.onStdioClosed?.(),
         () => opts.onStdioClosed?.()
       )
     }
   }
 
-  const listenUrl = defaultPublicUrl(config.host, port)
   logger.info(
-    { access: config.access, jmapUpstream: config.stalwartUrl, listenUrl, publicUrl, transport: config.transport },
+    {
+      access: config.access,
+      jmapUpstream: config.stalwartUrl,
+      links: config.links,
+      listenUrl,
+      publicUrl,
+      sharedFolder: config.sharedFolder !== undefined,
+      transport: config.transport,
+    },
     `self-hosted mcp ready at ${ACCESS_LEVEL_NAMES[config.access]} access`
   )
 
   return {
     ok: true,
     started: {
-      listenUrl,
-      publicUrl,
+      ...(listenUrl ? { listenUrl } : {}),
+      ...(config.links ? { publicUrl } : {}),
       stop: async () => {
         await closeStdio?.()
-        await server.stop()
+        await stopListener()
       },
       transport: config.transport,
     },

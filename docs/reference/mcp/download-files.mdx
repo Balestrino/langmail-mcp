@@ -38,3 +38,7 @@ Not made (1):
 - The URL is a capability for exactly one file: an unguessable 256-bit token bound server-side to the granting user's sign-in and that file. No bearer token is needed (or accepted) to fetch it.
 - It works **once**: the first `GET` spends it, and streams the file with its `Content-Type` and a `Content-Disposition` filename. If the mail server fails that request, the URL is spent all the same. It also expires after **24 hours**, after a server restart, or once the session's access token lapses. Call the tool again for a fresh one.
 - The file is read when the URL is fetched, so a file changed in between downloads as it is then.
+
+## On a self-hosted server with a shared folder
+
+A [self-hosted server](https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md#files-without-links) started with `MCP_SHARED_DIR` saves each file into that folder instead of minting a URL, and the result is the path where the user finds it on their computer. A name already in the folder gets ` (2)`, ` (3)` … before its extension, so nothing is overwritten. There the tool is an account write rather than read-only. With links off and no folder, it returns an error that names `MCP_SHARED_DIR`.

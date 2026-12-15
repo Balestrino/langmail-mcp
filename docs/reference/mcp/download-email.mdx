@@ -37,6 +37,10 @@ Do not fetch this URL into the conversation — the message source includes ever
 - The filename is the message's subject (or its id when the subject is empty), with quotes, slashes and control characters replaced by `_`, capped at 200 bytes (UTF-8), plus `.eml`.
 - Only single messages: to save a whole conversation, call the tool once per message id from `get_thread`.
 
+## On a self-hosted server with a shared folder
+
+A [self-hosted server](https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md#files-without-links) started with `MCP_SHARED_DIR` saves the `.eml` file into that folder instead of minting a URL, and the result is the path where the user finds it on their computer. A name already in the folder gets ` (2)`, ` (3)` … before its extension, so nothing is overwritten. There the tool is an account write rather than read-only. With links off and no folder, it returns an error that names `MCP_SHARED_DIR`.
+
 ## Errors
 
 - `Email not found: <emailId>. Nothing was downloaded. Use search_emails or get_thread to find the message id.` — no message with that id in the caller's mailbox.

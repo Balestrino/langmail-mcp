@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
-import { describe, test } from 'node:test'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, describe, test } from 'node:test'
 
-import { basicAuthorization, defaultPublicUrl, exampleHost, HELP, parseSelfHostedConfig } from './config.ts'
+import {
+  basicAuthorization,
+  defaultPublicUrl,
+  exampleHost,
+  HELP,
+  isLoopbackHost,
+  parseSelfHostedConfig,
+} from './config.ts'
 
 // node:test, not bun:test: CI runs this file under Node as well as Bun
 // (scripts/test-node.ts).
@@ -27,6 +37,7 @@ describe('parseSelfHostedConfig', () => {
       config: {
         access: 'everything',
         host: '127.0.0.1',
+        links: true,
         password: 'app-pass',
         stalwartUrl: 'https://mail.localhost',
         transport: 'stdio',
@@ -120,11 +131,11 @@ describe('no account configured', () => {
   test('none of the three account settings starts without an account, at the access level given', () => {
     assert.deepEqual(parseSelfHostedConfig([], {}), {
       ok: true,
-      unconfigured: { access: 'everything', host: '127.0.0.1', transport: 'stdio', why: 'no-account' },
+      unconfigured: { access: 'everything', host: '127.0.0.1', links: true, transport: 'stdio', why: 'no-account' },
     })
     assert.deepEqual(parseSelfHostedConfig(['--access', 'read-only'], { STALWART_EMAIL: 'a@example.com' }), {
       ok: true,
-      unconfigured: { access: 'read-only', host: '127.0.0.1', transport: 'stdio', why: 'no-account' },
+      unconfigured: { access: 'read-only', host: '127.0.0.1', links: true, transport: 'stdio', why: 'no-account' },
     })
     // Blank counts as unset.
     assert.equal('unconfigured' in parseSelfHostedConfig([], { STALWART_PASSWORD: '', STALWART_URL: ' ' }), true)
@@ -137,6 +148,7 @@ describe('no account configured', () => {
         access: 'everything',
         authToken: 'secret',
         host: '127.0.0.1',
+        links: true,
         port: 8080,
         transport: 'http',
         why: 'no-account',
@@ -167,6 +179,8 @@ describe('no account configured', () => {
       ['--transport', 'sse'],
       ['--port', 'eighty'],
       ['--public-url', 'mcp.example.com'],
+      ['--links', 'maybe'],
+      ['--shared-dir', '/does/not/exist'],
     ]) {
       const r = parseSelfHostedConfig(argv, {})
       assert.equal(r.ok, false, argv.join(' '))
@@ -229,6 +243,7 @@ describe('STALWART_URL on a reserved example domain', () => {
         access: 'everything',
         exampleHost: 'mail.example.com',
         host: '127.0.0.1',
+        links: true,
         transport: 'stdio',
         unset: [],
         why: 'example-url',
@@ -313,5 +328,69 @@ describe('helpers', () => {
     assert.equal(defaultPublicUrl('0.0.0.0', 8080), 'http://127.0.0.1:8080')
     assert.equal(defaultPublicUrl('::1', 8080), 'http://[::1]:8080')
     assert.equal(defaultPublicUrl('mcp.internal', 80), 'http://mcp.internal:80')
+  })
+})
+
+describe('links and the shared folder', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shared-dir-config-'))
+  after(() => rmSync(dir, { force: true, recursive: true }))
+
+  const failure = (argv: string[], env: Record<string, string> = {}): string => {
+    const r = parseSelfHostedConfig(argv, { ...STALWART, ...env })
+    assert.equal(r.ok, false, argv.join(' '))
+    return r.ok ? '' : r.message
+  }
+
+  test('MCP_SHARED_DIR (--shared-dir) is the folder as the server sees it; the client path defaults to it', () => {
+    const r = parseSelfHostedConfig([], { ...STALWART, MCP_SHARED_DIR: dir })
+    assertIncludes(r, { links: true, sharedFolder: { clientDir: dir, dir } })
+    const both = parseSelfHostedConfig(['--shared-dir', dir, '--client-shared-dir', 'C:\\Users\\ada\\Mail'], STALWART)
+    assertIncludes(both, { sharedFolder: { clientDir: 'C:\\Users\\ada\\Mail', dir } })
+  })
+
+  test('the shared folder must be an existing writable directory, and the client path needs it', () => {
+    assert.ok(failure(['--shared-dir', join(dir, 'missing')]).includes('MCP_SHARED_DIR (--shared-dir):'))
+    const file = join(dir, 'a-file')
+    writeFileSync(file, 'x')
+    assert.ok(failure([], { MCP_SHARED_DIR: file }).includes('is not a directory'))
+    assert.ok(
+      failure(['--client-shared-dir', '/Users/ada/Mail']).includes('MCP_CLIENT_SHARED_DIR (--client-shared-dir)')
+    )
+    // root writes anywhere, so the read-only case only shows for other users.
+    if (process.getuid?.() !== 0) {
+      const readOnly = mkdtempSync(join(dir, 'ro-'))
+      chmodSync(readOnly, 0o500)
+      assert.ok(failure(['--shared-dir', readOnly]).includes('is not writable'))
+    }
+  })
+
+  test('MCP_LINKS (--links) is on, off or auto; auto is on off loopback or with a public URL', () => {
+    const links = (argv: string[], env: Record<string, string> = {}): unknown => {
+      const r = parseSelfHostedConfig(argv, { ...STALWART, ...env })
+      return r.ok && 'config' in r ? r.config.links : r
+    }
+    assert.equal(links(['--links', 'off']), false)
+    assert.equal(links([], { MCP_LINKS: 'off' }), false)
+    assert.equal(links(['--links', 'on'], { MCP_LINKS: 'off' }), true)
+    assert.equal(links(['--links', 'auto']), false)
+    assert.equal(links(['--links', 'auto', '--host', '0.0.0.0']), true)
+    assert.equal(links(['--links', 'auto', '--public-url', 'http://127.0.0.1:8095']), true)
+    assert.ok(failure(['--links', 'yes']).includes('MCP_LINKS (--links): "yes"'))
+  })
+
+  test('loopback is 127.0.0.0/8, ::1 and localhost; a wildcard bind is not', () => {
+    for (const host of ['127.0.0.1', '127.1.2.3', '::1', '[::1]', 'localhost', 'LOCALHOST']) {
+      assert.equal(isLoopbackHost(host), true, host)
+    }
+    for (const host of ['0.0.0.0', '::', '192.168.1.10', 'mcp.example.com', '128.0.0.1']) {
+      assert.equal(isLoopbackHost(host), false, host)
+    }
+  })
+
+  test('a start without an account carries them too, for the tool descriptions', () => {
+    const r = parseSelfHostedConfig(['--links', 'off'], { MCP_SHARED_DIR: dir })
+    assert.ok(r.ok && 'unconfigured' in r)
+    assert.equal(r.unconfigured.links, false)
+    assert.deepEqual(r.unconfigured.sharedFolder, { clientDir: dir, dir })
   })
 })

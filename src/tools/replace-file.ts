@@ -19,6 +19,7 @@ import { type FilesClient, MAX_FILE_BYTES, MAX_FILE_MB } from '../files/webdav.t
 import { contentTypeFor, quotaProblem } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
+import { noLinksResult } from './delivery.ts'
 import { formatSize } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -57,6 +58,8 @@ export type ReplaceFileArgs = z.infer<typeof replaceFileInput>
 
 export interface ReplaceFileDeps {
   files: FilesClient
+  // False when the server serves no links (MCP_LINKS off): localFile mints nothing.
+  links?: boolean
   mintUploadTicket: (input: FileUploadTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
   publicUrl: string
@@ -71,6 +74,9 @@ export const replaceFile = async (
     return errorResult(
       'Pass either text (new contents you wrote) or localFile (a file from your disk), exactly one. Nothing was replaced.'
     )
+  }
+  if (args.localFile && deps.links === false) {
+    return noLinksResult('replaced', 'For a text file, pass its new contents as text instead.')
   }
   const bytes = args.text === undefined ? undefined : new TextEncoder().encode(args.text)
   const size = bytes?.length ?? args.localFile?.sizeBytes

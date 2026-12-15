@@ -6,7 +6,9 @@
 // static bearer the operator sets (MCP_AUTH_TOKEN). The ticket routes are the
 // same as hosted: download_attachment, upload_attachments and preview_email
 // mint links under this server's URL, and the unguessable token in the link is
-// the credential. Over stdio only the ticket routes are served.
+// the credential. Over stdio only the ticket routes are served, and with
+// MCP_LINKS off none are: nothing listens over stdio, and over http only /mcp
+// and /healthz answer.
 
 import { timingSafeEqual } from 'node:crypto'
 

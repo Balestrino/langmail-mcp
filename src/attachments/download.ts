@@ -8,7 +8,7 @@
 
 import { blobDownload, JmapError, type JmapLive } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
-import { type BlobTicket, type FileTicket, type TicketStore } from './tickets.ts'
+import { type FileTicket, type FileTicketInput, type TicketInput, type TicketStore } from './tickets.ts'
 
 export type AttachmentDownload = (token: string) => Promise<Response>
 
@@ -35,7 +35,7 @@ const contentDisposition = (name: string): string => {
 const notFound = (): Response => new Response('not found\n', { status: 404 })
 
 // A file from the user's file storage (download_files), fetched over WebDAV.
-const fileDownload = async (ticket: FileTicket): Promise<Response> => {
+const fileDownload = async (ticket: Pick<FileTicket, 'authorization' | 'fileUrl'>): Promise<Response> => {
   const res = await fetch(ticket.fileUrl, {
     headers: { authorization: ticket.authorization },
     // Never followed: the credential goes nowhere else.
@@ -56,8 +56,14 @@ class FileDownloadError extends Error {
   }
 }
 
-export const createAttachmentDownload = (live: JmapLive, tickets: TicketStore): AttachmentDownload => {
-  const blobFetch = async (ticket: BlobTicket): Promise<Response> => {
+// What a ticket stands for, fetched from Stalwart: the response whose body is
+// the file. The route streams it to whoever opens the link; the shared folder
+// (shared-folder/save.ts) writes it to disk.
+export type DownloadSource = TicketInput | FileTicketInput
+export type FetchDownload = (source: DownloadSource) => Promise<Response>
+
+export const makeFetchDownload = (live: JmapLive): FetchDownload => {
+  const blobFetch = async (ticket: TicketInput): Promise<Response> => {
     const session = await live.getSession(ticket.authorization)
     return blobDownload({
       accountId: ticket.accountId,
@@ -68,6 +74,11 @@ export const createAttachmentDownload = (live: JmapLive, tickets: TicketStore): 
       type: ticket.type,
     })
   }
+  return (source) => ('fileUrl' in source ? fileDownload(source) : blobFetch(source))
+}
+
+export const createAttachmentDownload = (live: JmapLive, tickets: TicketStore): AttachmentDownload => {
+  const fetchDownload = makeFetchDownload(live)
   return async (token) => {
     // Unknown and expired tokens are indistinguishable on purpose.
     const ticket = tickets.lookup(token)
@@ -76,7 +87,7 @@ export const createAttachmentDownload = (live: JmapLive, tickets: TicketStore): 
     }
     let upstream: Response
     try {
-      upstream = 'fileUrl' in ticket ? await fileDownload(ticket) : await blobFetch(ticket)
+      upstream = await fetchDownload(ticket)
     } catch (err) {
       // E.g. the bound bearer expired before the ticket did — the agent
       // re-calls download_attachment, download_email or download_files for a fresh URL.

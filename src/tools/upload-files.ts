@@ -19,6 +19,7 @@ import { type FilesClient, MAX_FILE_BYTES, MAX_FILE_MB } from '../files/webdav.t
 import { contentTypeFor, nameProblem, quotaProblem, resolveFolder } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
+import { noLinksResult } from './delivery.ts'
 import { formatSize } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -69,6 +70,8 @@ export type UploadFilesArgs = z.infer<typeof uploadFilesInput>
 
 export interface UploadFilesDeps {
   files: FilesClient
+  // False when the server serves no links (MCP_LINKS off): nothing is minted.
+  links?: boolean
   mintUploadTicket: (input: FileUploadTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
   publicUrl: string
@@ -78,6 +81,12 @@ export const uploadFiles = async (
   deps: UploadFilesDeps,
   ctx: { args: UploadFilesArgs; token: string }
 ): Promise<ToolResult> => {
+  if (deps.links === false) {
+    return noLinksResult(
+      'uploaded',
+      "To keep an email's attachments in the user's files, use save_attachments; for text you wrote, use save_file."
+    )
+  }
   const authorization = bearerAuthorization(ctx.token)
   try {
     const folder = await resolveFolder(deps.files, authorization, ctx.args.folder ?? '/')

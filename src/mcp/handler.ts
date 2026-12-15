@@ -15,6 +15,7 @@ import packageJson from '../../package.json' with { type: 'json' }
 import { type AccessLevel } from '../access/levels.ts'
 import { restrictToAccess } from '../access/restrict.ts'
 import { type RecordAgentActivity } from '../activity/record-agent-activity.ts'
+import { makeFetchDownload } from '../attachments/download.ts'
 import { type TicketStore } from '../attachments/tickets.ts'
 import { type UploadTicketStore } from '../attachments/upload-tickets.ts'
 import { type AuthContext } from '../auth/middleware.ts'
@@ -31,6 +32,7 @@ import { type JmapLive } from '../jmap/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { makeLiveApplyIo, makeMailRulesApplier } from '../rules/apply.ts'
 import { makeLiveSieveIo, makeMailRulesStore } from '../rules/store.ts'
+import { makeSaveToFolder, type SharedFolder } from '../shared-folder/save.ts'
 import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
 import { registerApproveBookings } from '../tools/approve-bookings.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
@@ -64,6 +66,7 @@ import { registerDeleteContact } from '../tools/delete-contact.ts'
 import { registerDeleteDraft } from '../tools/delete-draft.ts'
 import { type DeleteBinding, registerDeleteFiles } from '../tools/delete-files.ts'
 import { registerDeleteMailRule } from '../tools/delete-mail-rule.ts'
+import { type FileDelivery } from '../tools/delivery.ts'
 import { makeLiveDeps as makeDownloadAttachmentDeps, registerDownloadAttachment } from '../tools/download-attachment.ts'
 import { makeLiveDeps as makeDownloadEmailDeps, registerDownloadEmail } from '../tools/download-email.ts'
 import { registerDownloadFiles } from '../tools/download-files.ts'
@@ -144,6 +147,10 @@ export interface McpHandlerConfig {
   // Shared with the /image-proxy/:token route: preview_email mints, the
   // route redeems.
   imageTokens: ImageProxyStore
+  // False when nothing serves the links the tools mint (self-hosted
+  // MCP_LINKS off): the tools that would return one say so instead. True
+  // when left out.
+  links?: boolean
   // Shared with the /attachments/:token route (handler.ts) so a bearer's
   // JMAP session is resolved once, not once per surface.
   live: JmapLive
@@ -157,6 +164,9 @@ export interface McpHandlerConfig {
   // Called after each successful tool call, with the caller's user id.
   // Ignored in self-hosted mode, which records no activity.
   recordAgentActivity: RecordAgentActivity
+  // A self-hosted server's shared folder (MCP_SHARED_DIR): the download tools
+  // save files there instead of minting links.
+  sharedFolder?: SharedFolder
   stalwartUrl: string
   // Shared with the /attachments/:token route: the tool mints, the route redeems.
   tickets: TicketStore
@@ -189,9 +199,15 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // Filing: archive/move/trash share one deps bundle and the request-cycle
   // JMAP session cache.
   const fileEmailsDeps = makeFileEmailsDeps(jmapLive)
-  const downloadAttachmentDeps = makeDownloadAttachmentDeps(jmapLive, cfg.tickets, cfg.publicUrl)
-  const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl)
-  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl)
+  // How the file tools hand files over: links, or a shared folder, which wins.
+  const links = cfg.links ?? true
+  const delivery: FileDelivery = {
+    links,
+    ...(cfg.sharedFolder ? { saveToFolder: makeSaveToFolder(makeFetchDownload(jmapLive), cfg.sharedFolder) } : {}),
+  }
+  const downloadAttachmentDeps = makeDownloadAttachmentDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
+  const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
+  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl, links)
   const unsubscribeDeps = makeUnsubscribeDeps(jmapLive)
   const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl)
   // CalDAV tools discover against the same Stalwart base; tsdav follows
@@ -254,10 +270,10 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // The draft tools read an attachment given by `path` from the same storage.
   const draftDeps = makeDraftDeps(jmapLive, files)
   const saveAttachmentsDeps = makeSaveAttachmentsDeps(jmapLive, files)
-  const downloadFilesDeps = { files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
+  const downloadFilesDeps = { delivery, files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
   // upload_files and replace_file mint into the same upload ticket store as
   // upload_attachments; the /attachments/uploads/:token route redeems both.
-  const fileUploadDeps = { files, mintUploadTicket: cfg.uploadTickets.mint, publicUrl: cfg.publicUrl }
+  const fileUploadDeps = { files, links, mintUploadTicket: cfg.uploadTickets.mint, publicUrl: cfg.publicUrl }
   // delete_files' confirmation codes, minted by its preview: one store for
   // every server this factory makes, so a confirming request finds them.
   const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
@@ -272,6 +288,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         domains: customDomains !== undefined,
         level,
         mode,
+        sharedFolder: cfg.sharedFolder !== undefined,
         sharing: calendarShares !== undefined,
       })
       instructionsByKey.set(key, text)

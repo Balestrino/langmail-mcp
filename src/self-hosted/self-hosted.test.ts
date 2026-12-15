@@ -5,6 +5,9 @@
 // service, no langmail.me.
 
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { after, afterEach, before, describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -30,6 +33,7 @@ const MCP_TOKEN = 'operator-secret'
 const TYPE_FILTER_WORDING_RE = /classif|email type|by type|keywords/iu
 const COLLECTED_BOOK_WORDING_RE = /mail headers|collected/iu
 const LANGMAIL_RE = /langmail/iu
+const NO_UPLOAD_RE = /Nothing was uploaded: this server makes no links/u
 
 let stalwart: FakeStalwart
 let stalwartUrl: string
@@ -372,6 +376,73 @@ describe('self-hosted over stdio', () => {
     }
     assert.ok(closed)
     await assert.rejects(originalFetch(`${result.started.listenUrl}/healthz`))
+  })
+})
+
+describe('self-hosted with links off or a shared folder', () => {
+  test('over http with links off it serves only /mcp and /healthz', async () => {
+    const { listenUrl } = await startHttp(['--links', 'off'])
+    assert.equal((await originalFetch(`${listenUrl}/healthz`)).status, 200)
+    // The tools reach the setting through the handler: an upload mints nothing.
+    const called = (await rpc(listenUrl, 'tools/call', {
+      arguments: { files: [{ filename: 'scan.pdf' }] },
+      name: 'upload_attachments',
+    })) as { content: { text: string }[]; isError?: boolean }
+    assert.equal(called.isError, true)
+    assert.match(called.content[0]?.text ?? '', NO_UPLOAD_RE)
+  })
+
+  test('over stdio with links off nothing listens, and closing stdin still ends the server', async () => {
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    let closed = false
+    const result = await startSelfHosted({
+      argv: ['--links', 'off'],
+      env: env(),
+      onStdioClosed: () => {
+        closed = true
+      },
+      stdin,
+      stdout,
+    })
+    if (!result.ok) {
+      throw new Error(result.message)
+    }
+    stops.push(result.started.stop)
+    assert.equal(result.started.listenUrl, undefined)
+    const client = stdioClient(stdin, stdout)
+    await client.initialize()
+    const { tools } = (await client.request('tools/list', {})) as { tools: ListedTool[] }
+    assert.ok(tools.some((tool) => tool.name === 'download_attachment'))
+    stdin.end()
+    for (let i = 0; i < 100 && !closed; i++) {
+      await sleep(10)
+    }
+    assert.ok(closed)
+  })
+
+  test('with a shared folder the download tools describe saving there, and no tool text names Langmail', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'self-hosted-shared-'))
+    try {
+      const { listenUrl } = await startHttp(['--shared-dir', dir, '--client-shared-dir', '/Users/ada/Mail'])
+      const { tools } = (await rpc(listenUrl, 'tools/list', {})) as {
+        tools: (ListedTool & { annotations?: { readOnlyHint?: boolean } })[]
+      }
+      for (const name of ['download_attachment', 'download_email', 'download_files']) {
+        const tool = tools.find((t) => t.name === name)
+        assert.ok(tool?.description.includes('folder the user shares with this server'), name)
+        assert.equal(tool?.annotations?.readOnlyHint, false, name)
+        assert.doesNotMatch(tool?.description ?? '', LANGMAIL_RE)
+      }
+    } finally {
+      rmSync(dir, { force: true, recursive: true })
+    }
+  })
+
+  test('a shared folder that does not exist stops the start, naming the setting', async () => {
+    const result = await startSelfHosted({ argv: ['--shared-dir', '/no/such/folder'], env: env() })
+    assert.equal(result.ok, false)
+    assert.ok((result.ok ? '' : result.message).includes('MCP_SHARED_DIR (--shared-dir)'))
   })
 })
 

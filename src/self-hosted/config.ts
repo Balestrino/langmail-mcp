@@ -3,11 +3,15 @@
 // Every setting has an environment variable; all but the two secrets also have
 // a flag, which wins over the variable. The secrets (STALWART_PASSWORD,
 // MCP_AUTH_TOKEN) have no flag because a flag shows in the process list.
-// Parsing is pure: the entrypoint prints the message and exits.
+// Parsing reads nothing but whether MCP_SHARED_DIR is a writable directory:
+// the entrypoint prints the message and exits.
 
+import { accessSync, constants, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { ACCESS_LEVELS, type AccessLevel, isAccessLevel } from '../access/levels.ts'
+import { type SharedFolder } from '../shared-folder/save.ts'
 
 export type Transport = 'http' | 'stdio'
 
@@ -20,11 +24,17 @@ export interface SelfHostedConfig {
   // the account has several sending identities (tools/draft-common.ts).
   email?: string
   host: string
+  // Whether the server serves attachment, upload and image links: off, over
+  // stdio nothing listens and over http only /mcp and /healthz are served.
+  links: boolean
   password: string
   // Set by the operator, or derived from host and port once the listener is
   // bound (main.ts).
   port?: number
   publicUrl?: string
+  // Where the download tools save files instead of minting links
+  // (shared-folder/save.ts).
+  sharedFolder?: SharedFolder
   stalwartUrl: string
   transport: Transport
   username: string
@@ -43,11 +53,15 @@ export type UnconfiguredWhy =
 
 export type AccountCredential = 'STALWART_PASSWORD' | 'STALWART_USERNAME'
 
+// links and sharedFolder only shape the tool descriptions, so tools/list
+// matches a configured server's.
 export type UnconfiguredConfig = UnconfiguredWhy & {
   access: AccessLevel
   authToken?: string
   host: string
+  links: boolean
   port?: number
+  sharedFolder?: SharedFolder
   transport: Transport
 }
 
@@ -99,9 +113,12 @@ const MCP_AUTH_TOKEN: Setting = {
 
 const describe = (s: Setting): string => `  ${s.env}${s.flag ? ` (${s.flag})` : ''}: ${s.what}`
 
+const LINKS_VALUES = ['on', 'off', 'auto'] as const
+
 const USAGE = [
   'Usage: langmail-mcp [--transport stdio|http] [--stalwart-url URL] [--username NAME] [--email ADDRESS]',
   `         [--access ${ACCESS_LEVELS.join('|')}] [--host HOST] [--port PORT] [--public-url URL]`,
+  `         [--links ${LINKS_VALUES.join('|')}] [--shared-dir DIR] [--client-shared-dir DIR]`,
   'Secrets come from the environment only: STALWART_PASSWORD, and MCP_AUTH_TOKEN for http.',
   'langmail-mcp --help lists every setting.',
 ].join('\n')
@@ -134,6 +151,21 @@ const HELP_SETTINGS: Setting[] = [
     env: 'MCP_PUBLIC_URL',
     flag: '--public-url',
     what: 'base URL attachment and image links are minted under; default http://<host>:<port>',
+  },
+  {
+    env: 'MCP_LINKS',
+    flag: '--links',
+    what: 'on (default), off or auto: whether the server serves the attachment, upload and image links its tools make. Off, nothing listens over stdio and http serves only /mcp and /healthz; auto is on only when MCP_HOST is not loopback or MCP_PUBLIC_URL is set',
+  },
+  {
+    env: 'MCP_SHARED_DIR',
+    flag: '--shared-dir',
+    what: 'a folder the user shares with the server, as the server sees it: download_attachment, download_email and download_files save files there instead of making links, never overwriting one. It must exist and be writable',
+  },
+  {
+    env: 'MCP_CLIENT_SHARED_DIR',
+    flag: '--client-shared-dir',
+    what: "the same folder as the user's computer sees it, such as the host side of a container mount; default MCP_SHARED_DIR. The tools answer with paths under it",
   },
   MCP_AUTH_TOKEN,
   { env: 'LOG_LEVEL', what: 'fatal, error, warn, info (default), debug or trace; logs go to stderr' },
@@ -190,7 +222,10 @@ const readFlags = (argv: string[]): { flags: Flags } | { message: string } => {
       options: {
         access: { type: 'string' },
         help: { short: 'h', type: 'boolean' },
+        'client-shared-dir': { type: 'string' },
         host: { type: 'string' },
+        links: { type: 'string' },
+        'shared-dir': { type: 'string' },
         port: { type: 'string' },
         'public-url': { type: 'string' },
         'stalwart-url': { type: 'string' },
@@ -213,11 +248,14 @@ const pick = (flag: boolean | string | undefined, variable: string | undefined):
 interface Raw {
   access: string
   authToken?: string
+  clientSharedDir?: string
   email?: string
   host: string
+  links: string
   password?: string
   portRaw?: string
   publicUrl?: string
+  sharedDir?: string
   stalwartUrl?: string
   transport: string
   username?: string
@@ -226,12 +264,15 @@ interface Raw {
 const readRaw = (flags: Flags, env: Record<string, string | undefined>): Raw => ({
   access: pick(flags.access, env.MCP_ACCESS) ?? DEFAULT_ACCESS,
   authToken: nonEmpty(env.MCP_AUTH_TOKEN),
+  clientSharedDir: pick(flags['client-shared-dir'], env.MCP_CLIENT_SHARED_DIR),
   email: pick(flags.email, env.STALWART_EMAIL),
   host: pick(flags.host, env.MCP_HOST) ?? DEFAULT_HOST,
+  links: pick(flags.links, env.MCP_LINKS) ?? 'on',
   // A password may have leading or trailing spaces; only an empty one is unset.
   password: env.STALWART_PASSWORD ? env.STALWART_PASSWORD : undefined,
   portRaw: pick(flags.port, env.MCP_PORT),
   publicUrl: pick(flags['public-url'], env.MCP_PUBLIC_URL),
+  sharedDir: pick(flags['shared-dir'], env.MCP_SHARED_DIR),
   stalwartUrl: pick(flags['stalwart-url'], env.STALWART_URL),
   transport: pick(flags.transport, env.MCP_TRANSPORT) ?? 'stdio',
   username: pick(flags.username, env.STALWART_USERNAME),
@@ -262,7 +303,62 @@ const invalidSettings = (raw: Raw): string[] => {
   if (raw.publicUrl && !isHttpUrl(raw.publicUrl)) {
     problems.push(`  MCP_PUBLIC_URL (--public-url): "${raw.publicUrl}" is not an http(s) URL`)
   }
+  if (!(LINKS_VALUES as readonly string[]).includes(raw.links)) {
+    problems.push(`  MCP_LINKS (--links): "${raw.links}" is not a links setting; use ${LINKS_VALUES.join(', ')}`)
+  }
+  const dirProblem = raw.sharedDir === undefined ? undefined : sharedDirProblem(raw.sharedDir)
+  if (dirProblem) {
+    problems.push(`  MCP_SHARED_DIR (--shared-dir): "${raw.sharedDir}" ${dirProblem}`)
+  }
+  if (raw.clientSharedDir && !raw.sharedDir) {
+    problems.push(
+      '  MCP_CLIENT_SHARED_DIR (--client-shared-dir): set without MCP_SHARED_DIR (--shared-dir), the folder as this server sees it'
+    )
+  }
   return problems
+}
+
+// Why the folder cannot take files, or undefined when it can.
+const sharedDirProblem = (dir: string): string | undefined => {
+  try {
+    if (!statSync(dir).isDirectory()) {
+      return 'is not a directory'
+    }
+  } catch {
+    return 'does not exist'
+  }
+  try {
+    accessSync(dir, constants.W_OK)
+  } catch {
+    return 'is not writable by this server'
+  }
+  return undefined
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '::1', '[::1]'])
+const IPV4_LOOPBACK_RE = /^127(?:\.\d{1,3}){3}$/u
+
+// 127.0.0.0/8, ::1 and localhost. A wildcard bind (0.0.0.0, ::) is reachable
+// from elsewhere, so it is not loopback.
+export const isLoopbackHost = (host: string): boolean =>
+  LOOPBACK_HOSTS.has(host.toLowerCase()) || IPV4_LOOPBACK_RE.test(host)
+
+// auto: links only where something other than this computer can reach the
+// listener, or the operator said where it is reached (a published port).
+const linksOn = (raw: Raw): boolean =>
+  raw.links === 'on' || (raw.links === 'auto' && (!isLoopbackHost(raw.host) || raw.publicUrl !== undefined))
+
+const sharedFolderOf = (raw: Raw): SharedFolder | undefined => {
+  if (!raw.sharedDir) {
+    return undefined
+  }
+  const dir = resolve(raw.sharedDir)
+  return { clientDir: raw.clientSharedDir ?? dir, dir }
+}
+
+const outputSettings = (raw: Raw): { links: boolean; sharedFolder?: SharedFolder } => {
+  const sharedFolder = sharedFolderOf(raw)
+  return { links: linksOn(raw), ...(sharedFolder ? { sharedFolder } : {}) }
 }
 
 // The account settings, for the stderr notice and the tool error of a server
@@ -317,10 +413,10 @@ const canServe = (raw: Raw): boolean =>
 
 const unconfigured = (raw: Raw, access: AccessLevel, why: UnconfiguredWhy): UnconfiguredConfig => {
   if (raw.transport !== 'http') {
-    return { access, host: raw.host, transport: 'stdio', ...why }
+    return { access, host: raw.host, transport: 'stdio', ...outputSettings(raw), ...why }
   }
   const port = raw.portRaw === undefined ? DEFAULT_HTTP_PORT : parsePort(raw.portRaw)
-  return { access, authToken: raw.authToken, host: raw.host, port, transport: 'http', ...why }
+  return { access, authToken: raw.authToken, host: raw.host, port, transport: 'http', ...outputSettings(raw), ...why }
 }
 
 export const parseSelfHostedConfig = (argv: string[], env: Record<string, string | undefined>): ParseResult => {
@@ -364,6 +460,7 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
       ...(raw.authToken ? { authToken: raw.authToken } : {}),
       ...(raw.email ? { email: raw.email } : {}),
       host: raw.host,
+      ...outputSettings(raw),
       password,
       ...(port === undefined ? {} : { port }),
       ...(raw.publicUrl ? { publicUrl: raw.publicUrl.replace(TRAILING_SLASHES_RE, '') } : {}),

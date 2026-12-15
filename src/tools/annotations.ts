@@ -39,7 +39,9 @@ export const READ_ONLY: ToolRiskAnnotations = {
 
 // Writes inside the user's own account. No third party learns anything and the
 // user can undo it in the UI — staging a draft, creating a calendar, adding a
-// mail rule.
+// mail rule. A self-hosted server's shared folder (MCP_SHARED_DIR) counts as
+// the user's own: the download tools that save into it, never overwriting a
+// file and reaching nobody, are writes of this class there (tools/delivery.ts).
 export const ACCOUNT_WRITE: ToolRiskAnnotations = {
   destructiveHint: false,
   idempotentHint: false,

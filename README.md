@@ -169,6 +169,9 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `MCP_HOST` | `--host` | No | `127.0.0.1` | Where the HTTP listener binds |
 | `MCP_PORT` | `--port` | No | `8080` for http, a free port for stdio | The HTTP listener's port |
 | `MCP_PUBLIC_URL` | `--public-url` | No | `http://<host>:<port>`, with `0.0.0.0` or `::` as `127.0.0.1` | Base URL for the attachment and image links the server creates |
+| `MCP_LINKS` | `--links` | No | `on` | `on`, `off` or `auto`: whether the server serves the attachment, upload and image links its tools make. `off` starts no listener over stdio and serves only `/mcp` and `/healthz` over http; `auto` is on only when `MCP_HOST` is not loopback or `MCP_PUBLIC_URL` is set |
+| `MCP_SHARED_DIR` | `--shared-dir` | No | | A folder you share with the server, as the server sees it: `download_attachment`, `download_email` and `download_files` save files there instead of making links. It must exist and be writable |
+| `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | No | `MCP_SHARED_DIR` | The same folder as your computer sees it, such as the host side of a container mount; the tools answer with paths under it |
 | `MCP_AUTH_TOKEN` | none | With `http` | | The bearer every `/mcp` request must carry |
 | `LOG_LEVEL` | none | No | `info` | `fatal`, `error`, `warn`, `info`, `debug` or `trace`; logs go to stderr |
 | `SERVICE_NAME` | none | No | `mcp-self-hosted` | The `service` field on every log line |

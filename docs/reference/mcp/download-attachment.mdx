@@ -39,6 +39,10 @@ Do not fetch this URL into the conversation — the file may be large.
 - `GET` on the URL streams the file with its correct `Content-Type` and a `Content-Disposition` filename; there is no size cap.
 - The filename and media type in the result come from the message itself, not from client input.
 
+## On a self-hosted server with a shared folder
+
+A [self-hosted server](https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md#files-without-links) started with `MCP_SHARED_DIR` saves the attachment into that folder instead of minting a URL, and the result is the path where the user finds it on their computer. A name already in the folder gets ` (2)`, ` (3)` … before its extension, so nothing is overwritten. There the tool is an account write rather than read-only. With links off and no folder, it returns an error that names `MCP_SHARED_DIR`.
+
 ## Errors
 
 - `Email not found: <emailId>` — no message with that id in the caller's mailbox.

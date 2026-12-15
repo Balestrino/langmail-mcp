@@ -114,6 +114,9 @@ list.
 | `MCP_HOST` | `--host` | `127.0.0.1` | Where the HTTP listener binds |
 | `MCP_PORT` | `--port` | `8080` for http; a free port for stdio | The HTTP listener's port |
 | `MCP_PUBLIC_URL` | `--public-url` | `http://<host>:<port>`, with a wildcard host as `127.0.0.1` | Base URL the attachment and image links are minted under |
+| `MCP_LINKS` | `--links` | `on` | `on`, `off` or `auto`: whether the server serves the links its tools make ([Files without links](#files-without-links)) |
+| `MCP_SHARED_DIR` | `--shared-dir` | unset | A folder the user shares with the server, as the server sees it; it must exist and be writable |
+| `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | `MCP_SHARED_DIR` | The same folder as the user's computer sees it; needs `MCP_SHARED_DIR` |
 | `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
 
 `http` refuses to start without `MCP_AUTH_TOKEN`, on loopback too: a web page
@@ -121,10 +124,51 @@ in the user's browser can reach a local port. A request without
 `Authorization: Bearer <MCP_AUTH_TOKEN>` gets 401, and no OAuth discovery
 (`/.well-known/oauth-*`) is served.
 
-Over stdio a small HTTP listener still runs (not without an account), for the links
+Over stdio a small HTTP listener still runs (not without an account, and not
+with `MCP_LINKS=off`), for the links
 `download_attachment`, `download_email`, `upload_attachments` and
 `preview_email` mint (`/attachments/…`, `/image-proxy/…`). The unguessable token
 in each link is its credential, as on the hosted server.
+
+An invalid `MCP_LINKS`, an `MCP_SHARED_DIR` that is not an existing writable
+directory, or `MCP_CLIENT_SHARED_DIR` without `MCP_SHARED_DIR` stops the
+start with exit code 2, naming the setting, also when no account is set.
+
+### Files without links
+
+The file tools hand files over through links by default: `download_attachment`,
+`download_email` and `download_files` mint a download link, and
+`upload_attachments`, `upload_files` and `replace_file` (with `localFile`) an
+upload link. A link opens only where the listener is reachable, which a
+container without a published port is not. Two settings change that:
+
+- **`MCP_SHARED_DIR`**: a folder the user shares with the server, such as a
+  directory mounted into its container. The three download tools then save
+  into its top level instead of minting a link, and answer with the path
+  under `MCP_CLIENT_SHARED_DIR` (the folder as the user's computer sees it,
+  joined with `\` when that setting has a backslash and no slash). A name
+  that is taken gets ` (2)`, ` (3)` … before its extension; nothing is
+  overwritten. A sender's filename is cleaned as the curl examples clean it
+  (separators become `_`, leading dots go), so it cannot leave the folder,
+  and a symbolic link at the target is refused. There the three tools are
+  account writes (`readOnlyHint: false`), and their descriptions say they
+  save to the folder. Their access level stays read-only. The folder wins
+  over links when both are on.
+- **`MCP_LINKS=off`**: nothing listens over stdio, and over http only `/mcp`
+  and `/healthz` are served. Without a folder, each download tool returns
+  an error that says nothing was saved and names `MCP_SHARED_DIR` and
+  another way to the goal (`save_attachments`, `get_email`, or a stored
+  file's `path` in `create_draft`). The upload tools return an error that
+  says nothing was uploaded and names `MCP_LINKS`, with or without a folder,
+  since the folder takes no uploads yet
+  (https://github.com/langmail/langmail-mcp/issues/197); `replace_file` with
+  `text` still works. `preview_email` still renders, but its images and
+  attachment links do not open
+  (https://github.com/langmail/langmail-mcp/issues/196). `MCP_LINKS=auto` is
+  on only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`,
+  `localhost`) or `MCP_PUBLIC_URL` is set.
+
+With neither setting, every tool behaves as on the hosted server.
 
 Logs go to stderr, since stdout carries the stdio protocol; `LOG_LEVEL` sets
 their level (`info` by default). Log shipping and error tracking use the
@@ -286,7 +330,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, and `smoke-agent-booking`, `smoke-agent-booking-write` and `smoke-agent-booking-actions`, which seed booking pages and bookings (Stalwart 1.3 or later; the last at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write` and `smoke-agent-booking-actions`, which seed booking pages and bookings (Stalwart 1.3 or later; the last at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types

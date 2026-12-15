@@ -113,10 +113,14 @@ export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartO
   const publicUrl = config.port === undefined ? 'http://127.0.0.1' : defaultPublicUrl(config.host, config.port)
   const buildServer = createMcpServerFactory({
     imageTokens: createImageProxyStore(),
+    // Only the descriptions follow these, so tools/list matches a configured
+    // server's.
+    links: config.links,
     live: makeJmapLive(PLACEHOLDER_URL),
     mode: 'self-hosted',
     publicUrl,
     recordAgentActivity: () => Promise.resolve(),
+    ...(config.sharedFolder ? { sharedFolder: config.sharedFolder } : {}),
     stalwartUrl: PLACEHOLDER_URL,
     tickets: createTicketStore(),
     uploadTickets: createUploadTicketStore(),

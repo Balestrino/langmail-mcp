@@ -187,6 +187,8 @@ Staging is deliberately distinguishable from sending on the hints alone: `create
 
 The mail-rule writers count as outward and destructive because of two actions a rule may carry: `forward` redirects a copy of every matching future message to an arbitrary address, and `delete` moves every matching message to Trash, mail already in the mailbox too when `existingMail` is set. A static annotation has to describe what a tool *can* do, whichever action a call passes, so a client that confirms destructive calls confirms every rule write. `share_calendar` counts as outward because it hands a live view of a calendar to whoever holds the link, and as destructive because, given an address, it emails that link at once, which cannot be taken back.
 
+On a [self-hosted server with a shared folder](https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md#files-without-links), `download_attachment`, `download_email` and `download_files` save into that folder and are account writes.
+
 The table describes the tools at Everything. At Change, never send, the event and mail-rule writers are account-only and carry `openWorldHint: false`; the mail-rule writers stay destructive, since their `delete` action still moves mail to Trash ([Access levels](#access-levels)).
 
 `idempotentHint` is `false` on every write. The composition tools accept an `idempotencyKey` that does make a retry safe, but the hint describes the tool unconditionally, and a caller that omits the key gets a second send.

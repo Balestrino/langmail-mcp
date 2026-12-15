@@ -75,8 +75,14 @@ const RULES =
 
 const FILES =
   '- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links.'
+// A self-hosted download_files with a shared folder saves into it instead of
+// giving links (tools/delivery.ts).
+const SELF_HOSTED_FILES = FILES.replace('download_files gives links', 'download_files gets files to the user')
+const filesLine = (mode: ServerMode, sharedFolder: boolean | undefined): string =>
+  mode === 'self-hosted' && sharedFolder ? SELF_HOSTED_FILES : FILES
 // Every level that writes adds files; read-only does not.
-const FILES_WRITE = `${FILES} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
+const filesWrite = (files: string): string =>
+  `${files} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 
@@ -134,12 +140,21 @@ export interface InstructionsOptions {
   domains: boolean
   level: AccessLevel
   mode: ServerMode
+  // A self-hosted server's shared folder is set (MCP_SHARED_DIR).
+  sharedFolder?: boolean
   // Whether share_calendar and stop_sharing_calendar are registered (hosted
   // with Auth's internal endpoints).
   sharing: boolean
 }
 
-export const buildInstructions = ({ booking, domains, level, mode, sharing }: InstructionsOptions): string => {
+export const buildInstructions = ({
+  booking,
+  domains,
+  level,
+  mode,
+  sharedFolder,
+  sharing,
+}: InstructionsOptions): string => {
   const selfHosted = mode === 'self-hosted'
   const intro = selfHosted ? SELF_HOSTED_INTRO : HOSTED_INTRO
   const mail = selfHosted ? SELF_HOSTED_MAIL : HOSTED_MAIL
@@ -148,6 +163,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
   const withSharing = sharing && !selfHosted
   const withDomains = domains && !selfHosted
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
+  const files = filesLine(mode, sharedFolder)
 
   if (level === 'everything') {
     return [
@@ -158,7 +174,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
       withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING,
       TASKS_WRITE,
       CONTACTS,
-      FILES_WRITE,
+      filesWrite(files),
       RULES,
       ...domainLine(DOMAIN),
       '',
@@ -199,7 +215,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
       calendar,
       TASKS_READ,
       CONTACTS_READ,
-      FILES,
+      files,
       RULES_READ,
       ...domainLine(DOMAIN_READ),
       DRAFTS_READ,
@@ -220,7 +236,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
     calendar,
     TASKS_WRITE,
     CONTACTS,
-    FILES_WRITE,
+    filesWrite(files),
     RULES_NO_SEND,
     ...domainLine(DOMAIN_NO_SEND),
     '',
