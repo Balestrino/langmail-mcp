@@ -1,3 +1,9 @@
+## [0.22.1](https://github.com/langmail/langmail-mcp/compare/v0.22.0...v0.22.1) (2026-12-15)
+
+### Bug Fixes
+
+* **deps:** bump langmail to 0.16.0 so the hosted image boots ([#178](https://github.com/langmail/langmail-mcp/issues/178)) ([d35dde1](https://github.com/langmail/langmail-mcp/commit/d35dde1cbadbfd1e82aefd8386a587399f5319cc)), closes [langmail/platform#1675](https://github.com/langmail/platform/issues/1675)
+
 # [0.22.0](https://github.com/langmail/langmail-mcp/compare/v0.21.0...v0.22.0) (2026-12-15)
 
 ### Bug Fixes
