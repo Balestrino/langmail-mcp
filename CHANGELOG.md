@@ -1,3 +1,13 @@
+# [0.22.0](https://github.com/langmail/langmail-mcp/compare/v0.21.0...v0.22.0) (2026-12-15)
+
+### Bug Fixes
+
+* build the package bin in `bun run build` ([#193](https://github.com/langmail/langmail-mcp/issues/193)) ([09c63e3](https://github.com/langmail/langmail-mcp/commit/09c63e3b9f40a44b4a7661c53ecf3fedad61bf5d)), closes [#78](https://github.com/langmail/langmail-mcp/issues/78)
+
+### Features
+
+* **booking:** approve, decline or cancel bookings ([#183](https://github.com/langmail/langmail-mcp/issues/183)) ([a3a36f0](https://github.com/langmail/langmail-mcp/commit/a3a36f03870f8287ef865c04ed05c84701ee97a3)), closes [#171](https://github.com/langmail/langmail-mcp/issues/171)
+
 # [0.21.0](https://github.com/langmail/langmail-mcp/compare/v0.20.2...v0.21.0) (2026-12-15)
 
 ### Features
