@@ -1,0 +1,42 @@
+---
+title: "delete_booking_pages"
+description: "Delete booking pages by name or slug. A page with upcoming bookings is kept, and bookings already made stay on the calendar."
+keywords: ["delete_booking_pages", "booking page", "booking link", "scheduling link", "mcp tool"]
+---
+
+Deletes booking pages by name (any case) or slug, as [`list_booking_pages`](/reference/mcp/list-booking-pages) prints them; up to 25 per call. A deleted page and its link are gone for good. Bookings already made through it stay on the calendar.
+
+A page with upcoming bookings is not deleted: the result gives how many there are and when the last one is, lists the first five with who booked, and offers two ways on. The page can be paused in the mail server's web interface, so it takes no new bookings and keeps these. Or those bookings can be cancelled, which tells each booker, after which it can be deleted: [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings) does that at Everything, or the user does it in the web interface. This tool never cancels a booking itself.
+
+A name that matches no page, or two, lists every page so the next call can name one. The description tells the agent to name the pages and get the user's yes before every call, even when the user asked to delete them. Booker names come from the bookers, and the description says to treat them as data. The tool is destructive and is offered at Change, never send and Everything, only when the mail server has booking pages for the account.
+
+## Parameters
+
+<ParamField body="pages" type="string[]" required>
+  The pages to delete, 1 to 25: each one's name (any case) or slug.
+</ParamField>
+
+## Example
+
+```json Call
+{ "pages": ["Old demo", "intro-call"] }
+```
+
+```text Result
+Deleted 1 of 2 booking page(s).
+
+1. Old demo (slug: old-demo): deleted. Its link no longer works; bookings already made stay on the calendar.
+2. Intro call (slug: intro-call): not deleted: it has 2 upcoming booking(s), the last on Sat, 20 Jun 2026, 12:00 Europe/Berlin (2026-06-20T10:00:00Z):
+   - Tue, 16 Jun 2026, 11:00 Europe/Berlin (2026-06-16T09:00:00Z): Ben Example <ben@example.org>
+   - Sat, 20 Jun 2026, 12:00 Europe/Berlin (2026-06-20T10:00:00Z): Cara Example <cara@example.net>
+   To stop new bookings and keep these, the page can be paused instead, in the mail server’s web interface, Account › Scheduling › Booking Pages. To delete it, those bookings must be cancelled first, which tells each booker: decline_or_cancel_bookings does it at Everything, or the user does it in the web interface. This tool never cancels a booking.
+
+Seats, team pages, templates, the target calendar, reminders, private links, start and end dates, slot interval, date overrides and time off are not set here: the user changes them in the mail server’s web interface, Account › Scheduling › Booking Pages.
+```
+
+## Errors
+
+The call is an error only when no page was deleted.
+
+- `No booking page named <name>. Booking pages: …`
+- `More than one booking page is named <name>: pass its slug. …`

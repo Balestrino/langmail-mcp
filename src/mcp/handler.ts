@@ -41,6 +41,7 @@ import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '..
 import { makeLiveDeps as makeContactWriteDeps } from '../tools/contact-common.ts'
 import { makeAttendeeWriteThrough } from '../tools/contact-write-through.ts'
 import { registerCopyFiles } from '../tools/copy-files.ts'
+import { registerCreateBookingPages } from '../tools/create-booking-pages.ts'
 import { makeLiveDeps as makeCreateCalendarDeps, registerCreateCalendar } from '../tools/create-calendar.ts'
 import {
   makeLiveDeps as makeCreateCalendarEventDeps,
@@ -53,6 +54,7 @@ import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
 import { defaultSenderFor } from '../tools/custom-domain-common.ts'
 import { registerDeclineOrCancelBookings } from '../tools/decline-or-cancel-bookings.ts'
+import { registerDeleteBookingPages } from '../tools/delete-booking-pages.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
@@ -361,6 +363,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerListBookings(server, bookingDeps, () => ctx.token)
       registerApproveBookings(server, bookingDeps, () => ctx.token)
       registerDeclineOrCancelBookings(server, bookingDeps, () => ctx.token)
+      registerCreateBookingPages(server, bookingDeps, () => ctx.token)
+      registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(server, updateCalendarEventDeps, () => ctx.token, ctx.access, mode)

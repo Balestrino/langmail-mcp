@@ -68,6 +68,8 @@ const surface = async (
 
 const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings']
 const BOOKING_WRITERS = ['approve_bookings', 'decline_or_cancel_bookings']
+// The page writers change only the account, so Change, never send offers them.
+const PAGE_WRITERS = ['create_booking_pages', 'delete_booking_pages']
 const LANGMAIL_RE = /langmail/iu
 
 describe('booking gate', () => {
@@ -116,6 +118,23 @@ describe('booking gate', () => {
       expect(description(off, 'respond_to_event')).not.toContain('booking')
       expect(description(off, 'delete_calendar_event')).not.toContain('booking')
       expect(off.instructions).not.toContain('booking')
+    })
+
+    test(`from Change, never send, offers the page writers and their confirm rules, only with booking (${label})`, async () => {
+      for (const access of ['no-send', 'everything'] as const) {
+        const on = await surface(() => Promise.resolve(true), selfHosted, access)
+        const off = await surface(() => Promise.resolve(false), selfHosted, access)
+        expect(on.tools.map((t) => t.name)).toEqual(expect.arrayContaining(PAGE_WRITERS))
+        expect(on.instructions).toContain('delete_booking_pages')
+        expect(on.instructions).toContain('create_booking_pages')
+        for (const name of PAGE_WRITERS) {
+          expect(off.tools.map((t) => t.name)).not.toContain(name)
+        }
+      }
+      const readOnly = await surface(() => Promise.resolve(true), selfHosted, 'read-only')
+      for (const name of PAGE_WRITERS) {
+        expect(readOnly.tools.map((t) => t.name)).not.toContain(name)
+      }
     })
 
     test(`below Everything, the writers are not offered (${label})`, async () => {

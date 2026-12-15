@@ -1,0 +1,92 @@
+---
+title: "create_booking_pages"
+description: "Create booking pages from lengths, hours, notice, buffers, limits, approval and audience; each is open for bookings at once and comes back with its public link."
+keywords: ["create_booking_pages", "booking page", "booking link", "scheduling link", "appointments", "schedule", "availability", "mcp tool"]
+---
+
+Creates booking pages: the scheduling links other people open to book time with the user. Up to 25 pages per call, each open for bookings at once. The result gives each page's public link and every setting it ended up with, in the words [`list_booking_pages`](/reference/mcp/list-booking-pages) prints.
+
+Settings are in the user's units: lengths, notice and buffers in minutes, how far ahead in days. A setting left out takes the mail server's default, and the result names which ones did. On Stalwart the defaults are one 30-minute length, 4 hours' notice and booking up to 60 days ahead.
+
+Its hours are either an existing schedule, by name, or weekly hours. Weekly hours reuse a schedule that has the same hours in the same time zone, or else create one, named `scheduleName` or after the page. An existing schedule is never changed: a new schedule whose name is taken by one with other hours refuses that page. A mail server keeps at most 10 schedules, so a page that would need an 11th is refused, with the schedules listed. With `hours` left out, the page takes the user's default schedule; when there is none, it can be booked at any time of day, every day, and the result says so.
+
+A slug already in use refuses that page and names the page that has it, so running the same call again creates nothing twice. A page the mail server will not publish to anyone with the link is reported as not created; it is never created paused.
+
+While the user's booking profile is off, no page link works. When the profile is off and a page is created, the tool turns it on and says so; that also opens the user's other active pages, and the description tells the agent to say so when it asks. A page the mail server creates paused instead of refusing it is removed again and reported as not created.
+
+The description tells the agent to show the user the settings and get a yes before it creates a page anyone with the link can book, unless the user said themselves that anyone may book, and to ask once for a whole batch. The tool is an account write and is offered at Change, never send and Everything, only when the mail server has booking pages for the account.
+
+The result ends with the settings this tool does not take: seats, team pages, templates, the target calendar, reminders, private links, start and end dates, slot interval, date overrides and time off. The user changes those in the mail server's web interface, under Account › Scheduling › Booking Pages.
+
+## Parameters
+
+<ParamField body="pages" type="object[]" required>
+  The pages to create, 1 to 25. A key the tool does not take is refused.
+
+  <Expandable title="page">
+    <ParamField body="name" type="string" required>The page's title, e.g. `Coffee chat`.</ParamField>
+    <ParamField body="audience" type="string" required>Who can book: `anyone_with_link`, `signed_in` (people signed in to the mail server) or `organization` (people in the user's organization).</ParamField>
+    <ParamField body="slug" type="string">The link's last part: lowercase letters, digits and dashes. Default: made from the name. A name with no letters a slug can take needs one.</ParamField>
+    <ParamField body="description" type="string">Shown to bookers on the page.</ParamField>
+    <ParamField body="lengths" type="integer[]">Meeting lengths in minutes (1 to 1440 each) the booker picks from, 1 to 8 of them.</ParamField>
+    <ParamField body="hours" type="object">`{ "schedule": "<name>" }` for an existing schedule (any case), or `{ "weekly": [{ "days": ["monday", …], "from": "09:00", "to": "17:00" }], "timeZone": "Europe/Berlin", "scheduleName": "Weekdays" }`. `timeZone` defaults to the user's time zone; `scheduleName` to the page's name.</ParamField>
+    <ParamField body="noticeMinutes" type="integer">Least notice a booking needs, in minutes (a day is 1440).</ParamField>
+    <ParamField body="bufferBeforeMinutes" type="integer">Free time kept before each booking, in minutes.</ParamField>
+    <ParamField body="bufferAfterMinutes" type="integer">Free time kept after each booking, in minutes.</ParamField>
+    <ParamField body="bookAheadDays" type="integer">How many days ahead people can book.</ParamField>
+    <ParamField body="maxPerDay" type="integer">Most bookings a day through this page.</ParamField>
+    <ParamField body="maxPerWeek" type="integer">Most bookings a week through this page.</ParamField>
+    <ParamField body="maxPerMonth" type="integer">Most bookings a month through this page.</ParamField>
+    <ParamField body="approval" type="string">`each_booking`: every booking waits for the user's approval. `none`: bookings are confirmed at once.</ParamField>
+    <ParamField body="visibility" type="string">`listed` on the user's booking profile, or `unlisted`: found only through its link.</ParamField>
+  </Expandable>
+</ParamField>
+
+## Example
+
+```json Call
+{
+  "pages": [
+    {
+      "name": "Coffee chat",
+      "audience": "anyone_with_link",
+      "lengths": [15],
+      "hours": { "weekly": [{ "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "from": "09:00", "to": "17:00" }] },
+      "noticeMinutes": 1440
+    }
+  ]
+}
+```
+
+```text Result
+Created 1 of 1 booking page(s).
+
+1. Coffee chat: created
+   slug: coffee-chat
+   link: https://mail.example.com/book/example.com/alex/coffee-chat
+   lengths: 15 min
+   hours: schedule Coffee chat: Mon–Fri 09:00–17:00 (Europe/Berlin)
+   notice: at least 1 day
+   buffers: none before, none after
+   book ahead: up to 60 days
+   limits: none
+   approval: bookings are confirmed at once
+   audience: anyone_with_link (anyone who has the link can book)
+   visibility: listed (on the user’s booking profile)
+   active: open for bookings
+   the mail server’s defaults apply for: buffers, book ahead, limits, approval, visibility
+
+New schedule(s): Coffee chat: Mon–Fri 09:00–17:00 (Europe/Berlin).
+
+Seats, team pages, templates, the target calendar, reminders, private links, start and end dates, slot interval, date overrides and time off are not set here: the user changes them in the mail server’s web interface, Account › Scheduling › Booking Pages.
+```
+
+## Errors
+
+A page that is not created gets a line saying why, and the call is an error only when no page was created:
+
+- `the slug <slug> is already used by the page <name>, so nothing was created twice. Pass another slug for a second page.`
+- `no schedule named <name>. Schedules: …`, with each schedule's hours.
+- `a schedule named <name> already has other hours (…), and schedules are never changed here. …`
+- `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`
+- `this account may not publish pages that anyone with the link can book. Pass audience signed_in or organization, or the mail server’s admin allows it.`

@@ -8,7 +8,7 @@
 //                (a staged reply or forward included), uploads, saved
 //                attachments, saved,
 //                replaced, moved, copied, renamed and deleted files, folders,
-//                calendars,
+//                calendars, booking pages,
 //                personal events (ones nobody else is on), moving events,
 //                contacts, mail rules without a forward action, ending a share.
 //                Nothing leaves the account and nobody else is told.
@@ -70,6 +70,7 @@ export const TOOL_ACCESS = {
   archive_emails: 'no-send',
   complete_tasks: 'no-send',
   copy_files: 'no-send',
+  create_booking_pages: 'no-send',
   create_calendar: 'no-send',
   create_calendar_event: 'no-send',
   create_contact: 'no-send',
@@ -77,6 +78,7 @@ export const TOOL_ACCESS = {
   create_folder: 'no-send',
   create_mail_rule: 'no-send',
   create_task: 'no-send',
+  delete_booking_pages: 'no-send',
   delete_calendar_event: 'no-send',
   delete_contact: 'no-send',
   delete_draft: 'no-send',

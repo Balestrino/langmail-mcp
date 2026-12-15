@@ -6,14 +6,10 @@
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { type BookingPageRecord } from '../jmap/index.ts'
+import { type BookingPageRecord, type BookingProfileRecord } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
-import { type BookingDeps, minutes } from './booking-common.ts'
+import { type BookingDeps, formatSchedule, MAX_SCHEDULES, pageSettingsLines } from './booking-common.ts'
 import { type ToolResult, textResult } from './result.ts'
-
-const AUDIENCE_WORDS: Record<string, string> = {
-  anyone: 'anyone with the link',
-}
 
 const formatPrivateLink = (link: BookingPageRecord['privateLinks'][number]): string => {
   const parts: string[] = []
@@ -30,16 +26,14 @@ const formatPrivateLink = (link: BookingPageRecord['privateLinks'][number]): str
   return `${link.url ?? '(no link)'} (${parts.join(', ')})`
 }
 
-const formatPage = (idx: number, page: BookingPageRecord): string => {
+// The page's name, slug, link and every setting the writers take, indented
+// under `head`.
+export const formatPage = (head: string, page: BookingPageRecord, profile: BookingProfileRecord): string => {
   const lines = [
-    `${idx}. ${page.name || '(no name)'}`,
+    head,
     `   slug: ${page.slug}`,
     `   link: ${page.url ?? '(none)'}`,
-    `   lengths: ${page.durations.length > 0 ? page.durations.map((d) => `${minutes(d)} min`).join(', ') : '(none)'}`,
-    `   audience: ${AUDIENCE_WORDS[page.audience] ?? page.audience}`,
-    `   ${page.visibility === 'unlisted' ? 'unlisted: only people given the link find it' : 'listed on the user’s booking profile'}`,
-    `   ${page.enabled ? 'active: open for bookings' : 'paused: the link shows the page as not available'}`,
-    `   approval: ${page.requireApproval ? 'each booking waits for the user’s approval' : 'bookings are confirmed at once'}`,
+    ...pageSettingsLines(page, profile).map((line) => `   ${line}`),
   ]
   if (page.privateLinks.length > 0) {
     lines.push('   private links:', ...page.privateLinks.map((link) => `   - ${formatPrivateLink(link)}`))
@@ -47,13 +41,32 @@ const formatPage = (idx: number, page: BookingPageRecord): string => {
   return lines.join('\n')
 }
 
-export const listBookingPages = async (deps: BookingDeps, token: string): Promise<ToolResult> => {
-  const pages = await deps.pages(token)
-  if (pages.length === 0) {
-    return textResult('The user has no booking pages.')
+// Each schedule with its hours and the pages that take their hours from it.
+export const formatSchedules = (pages: BookingPageRecord[], profile: BookingProfileRecord): string => {
+  if (profile.schedules.length === 0) {
+    return 'Schedules: none. A page without a schedule is bookable at any time of day, every day.'
   }
-  const lines = pages.map((page, i) => formatPage(i + 1, page))
-  return textResult(`${pages.length} booking page(s):\n\n${lines.join('\n\n')}`)
+  const lines = profile.schedules.map((schedule) => {
+    const isDefault = schedule.name === profile.defaultSchedule
+    const users = pages.filter((p) => (p.schedule ?? profile.defaultSchedule) === schedule.name).map((p) => p.name)
+    return `- ${schedule.name}${isDefault ? ' (default)' : ''}: ${formatSchedule(schedule)}; ${
+      users.length > 0 ? `used by ${users.join(', ')}` : 'used by no page'
+    }`
+  })
+  return `Schedules (${profile.schedules.length} of ${MAX_SCHEDULES}):\n${lines.join('\n')}`
+}
+
+export const listBookingPages = async (deps: BookingDeps, token: string): Promise<ToolResult> => {
+  const [pages, profile] = await Promise.all([deps.pages(token), deps.profile(token)])
+  const schedules = formatSchedules(pages, profile)
+  const off = profile.enabled
+    ? ''
+    : '\n\nThe user’s booking profile is off: every page’s link answers "not available" until it is turned on.'
+  if (pages.length === 0) {
+    return textResult(`The user has no booking pages.\n\n${schedules}${off}`)
+  }
+  const lines = pages.map((page, i) => formatPage(`${i + 1}. ${page.name || '(no name)'}`, page, profile))
+  return textResult(`${pages.length} booking page(s):\n\n${lines.join('\n\n')}\n\n${schedules}${off}`)
 }
 
 // --- MCP registration ----------------------------------------------------
@@ -66,9 +79,11 @@ export const registerListBookingPages = (server: McpServer, deps: BookingDeps, g
       description:
         'List the user’s booking pages: the scheduling links other people use to book time with them ' +
         '("what’s my booking link?", "send Anna my intro link"). Each page has its name, slug, public link, ' +
-        'meeting lengths in minutes, audience, whether it is listed or unlisted, active or paused, whether ' +
-        'bookings wait for the user’s approval, and its private links (single-use or personal links) with ' +
-        'whom each is for and how often it was used. To send a link, put it into create_draft. For the ' +
+        'and every setting create_booking_pages takes: meeting lengths, hours (the schedule it uses), notice, ' +
+        'buffers, how far ahead people can book, limits per day, week and month, approval, audience, ' +
+        'visibility, and whether it is active or paused; plus its private links (single-use or personal ' +
+        'links) with whom each is for and how often it was used. A Schedules section lists each schedule’s ' +
+        'weekly hours, time zone and the pages that use it. To send a link, put it into create_draft. For the ' +
         'bookings people made through these pages, use list_bookings; for the meetings on the calendar, ' +
         'list_calendar_events.',
       inputSchema: z.object({}),

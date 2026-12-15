@@ -1,12 +1,24 @@
 ---
 title: "list_booking_pages"
-description: "List the user's booking pages with their public links, meeting lengths and whether each is listed, paused or needs approval."
-keywords: ["list_booking_pages", "booking page", "booking link", "scheduling link", "appointments", "private link", "mcp tool"]
+description: "List the user's booking pages with their public links and every setting, and the schedules their hours come from."
+keywords: ["list_booking_pages", "booking page", "booking link", "scheduling link", "appointments", "schedule", "availability", "private link", "mcp tool"]
 ---
 
 Lists the user's booking pages: the scheduling links other people open to book time with them. One call answers "what's my booking link?" for every page.
 
-Each page has its name, slug, public link, meeting lengths in minutes, audience, whether it is listed on the user's booking profile or unlisted (only people given the link find it), whether it is active or paused (a paused page's link shows it as not available), whether each booking waits for the user's approval, and its private links: personal or single-use links, each with whom it is for, how often it was used and when it expires.
+Each page has its name, slug and public link, and every setting [`create_booking_pages`](/reference/mcp/create-booking-pages) takes, in the same words:
+
+- its description, if it has one, and its meeting lengths in minutes;
+- its hours: the schedule it takes them from, or the default schedule, or none (then it can be booked at any time of day, every day);
+- the least notice a booking needs, the buffers kept free before and after each booking, how far ahead people can book, and the most bookings a day, week and month;
+- whether each booking waits for the user's approval;
+- its audience: `anyone_with_link`, `signed_in` (people signed in to the mail server) or `organization`;
+- its visibility: `listed` on the user's booking profile, or `unlisted` (only people given the link find it);
+- whether it is active or paused (a paused page's link shows it as not available).
+
+It also lists the page's private links: personal or single-use links, each with whom it is for, how often it was used and when it expires.
+
+After the pages, a Schedules section lists each schedule with its weekly hours, its time zone, whether it is the default, and the pages that take their hours from it, or that no page uses it. A mail server keeps at most 10 schedules. When the user's booking profile is off, the result says so: every page's link shows the page as not available until it is turned on.
 
 To send someone a link, put it into a draft with [`create_draft`](/reference/mcp/create-draft). The bookings people made through these pages are in [`list_bookings`](/reference/mcp/list-bookings); the booked meetings are also on the calendar, in [`list_calendar_events`](/reference/mcp/list-calendar-events).
 
@@ -25,21 +37,35 @@ None.
    slug: intro-call
    link: https://mail.example.com/book/example.com/alex/intro-call
    lengths: 30 min, 60 min
-   audience: anyone with the link
-   listed on the user’s booking profile
-   active: open for bookings
+   hours: the default schedule, Work hours: Mon–Fri 09:00–17:00 (Europe/Berlin)
+   notice: at least 4 h
+   buffers: none before, 10 min after
+   book ahead: up to 60 days
+   limits: 3 a day
    approval: each booking waits for the user’s approval
+   audience: anyone_with_link (anyone who has the link can book)
+   visibility: listed (on the user’s booking profile)
+   active: open for bookings
 
 2. Office hours
    slug: office-hours
    link: https://mail.example.com/book/example.com/alex/office-hours
    lengths: 15 min
-   audience: anyone with the link
-   unlisted: only people given the link find it
-   paused: the link shows the page as not available
+   hours: schedule Mornings: Mon, Wed 08:00–12:00 (Europe/Berlin)
+   notice: at least 1 day
+   buffers: none before, none after
+   book ahead: up to 14 days
+   limits: none
    approval: bookings are confirmed at once
+   audience: signed_in (only people signed in to this mail server can book)
+   visibility: unlisted (only people given the link find it)
+   paused: the link shows the page as not available
    private links:
    - https://mail.example.com/book/example.com/alex/office-hours#l=F9t13m3m (for Cara Example <cara@example.net>, used 0 of 1)
+
+Schedules (2 of 10):
+- Work hours (default): Mon–Fri 09:00–17:00 (Europe/Berlin); used by Intro call
+- Mornings: Mon, Wed 08:00–12:00 (Europe/Berlin); used by Office hours
 ```
 
-A user with no booking pages gets `The user has no booking pages.`
+A user with no booking pages gets `The user has no booking pages.`, followed by the Schedules section.

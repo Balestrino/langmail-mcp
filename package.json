@@ -55,6 +55,7 @@
     "smoke:agent-apple-mail-draft": "bun run scripts/smoke-agent-apple-mail-draft.ts",
     "smoke:agent-booking": "bun run scripts/smoke-agent-booking.ts",
     "smoke:agent-booking-actions": "bun run scripts/smoke-agent-booking-actions.ts",
+    "smoke:agent-booking-write": "bun run scripts/smoke-agent-booking-write.ts",
     "smoke:agent-cancel-occurrence": "bun run scripts/smoke-agent-cancel-occurrence.ts",
     "smoke:agent-complete-tasks": "bun run scripts/smoke-agent-complete-tasks.ts",
     "smoke:agent-contact-from-mail": "bun run scripts/smoke-agent-contact-from-mail.ts",

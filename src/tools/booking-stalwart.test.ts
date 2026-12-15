@@ -2,8 +2,12 @@
 // pages and bookings list_booking_pages and list_bookings print (links,
 // lengths, approval, the booker's answers and note), that its query filters by
 // status, page and booker as jmap/booking.ts relies on, that a booked meeting's
-// calendar event carries the uid list_calendar_events marks, and that the
-// availability check says yes. A second account proves approve_bookings and
+// calendar event carries the uid list_calendar_events marks, that the
+// availability check says yes, and that create_booking_pages and
+// delete_booking_pages work as Stalwart answers them: a new schedule added
+// beside the others, a page open at once (also when the profile was off), a
+// slug clash refused, and a page with upcoming bookings kept. A second account
+// proves approve_bookings and
 // decline_or_cancel_bookings move a booking the way the tools say: approved,
 // declined and cancelled in Stalwart, a declined or cancelled meeting off the
 // calendar and its time bookable again, and delete_calendar_event refusing a
@@ -28,7 +32,9 @@ import {
 } from '../test-support/booking-seed.ts'
 import { approveBookings } from './approve-bookings.ts'
 import { makeBookingAvailability, makeLiveDeps } from './booking-common.ts'
+import { createBookingPages } from './create-booking-pages.ts'
 import { declineOrCancelBookings } from './decline-or-cancel-bookings.ts'
+import { deleteBookingPages } from './delete-booking-pages.ts'
 import {
   deleteCalendarEvent,
   makeLiveDeps as makeDeleteCalendarEventDeps,
@@ -146,7 +152,7 @@ live('booking tools against live Stalwart', () => {
     expect(txt).toContain(`link: ${ADMIN_URL}/book/${DOMAIN}/${localPart}/intro-call`)
     expect(txt).toContain('lengths: 30 min, 60 min')
     expect(txt).toContain('approval: each booking waits for the user’s approval')
-    expect(txt).toContain('unlisted: only people given the link find it')
+    expect(txt).toContain('visibility: unlisted (only people given the link find it)')
     expect(txt).toContain('paused: the link shows the page as not available')
     expect(txt).toContain(`- ${ADMIN_URL}/book/${DOMAIN}/${localPart}/office-hours#l=`)
   })
@@ -189,6 +195,83 @@ live('booking tools against live Stalwart', () => {
       ).content[0]?.text ?? ''
     expect(txt).toContain('booked through Intro call (waiting for the user’s approval)')
     expect(txt).toContain('booked through Office hours (confirmed)')
+  })
+
+  test('create_booking_pages makes an open page on a new schedule, turning an off profile on', async () => {
+    await fetch(seed.apiUrl, {
+      body: JSON.stringify({
+        methodCalls: [
+          ['x:BookingProfile/set', { accountId: seed.accountId, update: { singleton: { enable: false } } }, '0'],
+        ],
+        using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+      }),
+      headers: { authorization: basic, 'content-type': 'application/json' },
+      method: 'POST',
+    })
+    const args = {
+      pages: [
+        {
+          audience: 'anyone_with_link' as const,
+          bufferAfterMinutes: 10,
+          hours: {
+            scheduleName: 'Coffee / mornings',
+            timeZone: 'Europe/Berlin',
+            weekly: [{ days: ['monday' as const, 'tuesday' as const], from: '09:00', to: '12:00' }],
+          },
+          lengths: [15],
+          maxPerDay: 4,
+          name: 'Coffee chat',
+          noticeMinutes: 1440,
+        },
+      ],
+    }
+    const result = await createBookingPages(deps(), { args, token: basic })
+    const txt = result.content[0]?.text ?? ''
+    expect(result.isError).toBeUndefined()
+    expect(txt).toContain(`link: ${ADMIN_URL}/book/${DOMAIN}/${localPart}/coffee-chat`)
+    expect(txt).toContain('hours: schedule Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin)')
+    expect(txt).toContain('notice: at least 1 day')
+    expect(txt).toContain('buffers: none before, 10 min after')
+    expect(txt).toContain('limits: 4 a day')
+    expect(txt).toContain('The user’s booking profile was off')
+    const open = (await (
+      await fetch(`${ADMIN_URL}/api/booking/page`, {
+        body: JSON.stringify({ path: `/book/${DOMAIN}/${localPart}/coffee-chat` }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      })
+    ).json()) as { page?: { enabled?: boolean }; error?: string }
+    expect(open.error).toBeUndefined()
+    expect(open.page?.enabled).toBe(true)
+
+    // Stalwart takes the other audience, approval and visibility values as sent.
+    const team = await createBookingPages(deps(), {
+      args: { pages: [{ approval: 'each_booking', audience: 'signed_in', name: 'Team sync', visibility: 'unlisted' }] },
+      token: basic,
+    })
+    const teamTxt = team.content[0]?.text ?? ''
+    expect(team.isError).toBeUndefined()
+    expect(teamTxt).toContain('audience: signed_in (only people signed in to this mail server can book)')
+    expect(teamTxt).toContain('approval: each booking waits for the user’s approval')
+    expect(teamTxt).toContain('visibility: unlisted')
+    await deleteBookingPages(deps(), { args: { pages: ['team-sync'] }, token: basic })
+
+    const again = await createBookingPages(deps(), { args, token: basic })
+    expect(again.isError).toBe(true)
+    expect(again.content[0]?.text).toContain('the slug coffee-chat is already used by the page Coffee chat')
+    const pages = (await listBookingPages(deps(), basic)).content[0]?.text ?? ''
+    expect(pages).toContain('- Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin); used by Coffee chat')
+  })
+
+  test('delete_booking_pages keeps a page with upcoming bookings and deletes one without', async () => {
+    const result = await deleteBookingPages(deps(), { args: { pages: ['Intro call', 'coffee-chat'] }, token: basic })
+    const txt = result.content[0]?.text ?? ''
+    expect(txt).toStartWith('Deleted 1 of 2 booking page(s).')
+    expect(txt).toContain('1. Intro call (slug: intro-call): not deleted: it has 1 upcoming booking(s)')
+    expect(txt).toContain('2. Coffee chat (slug: coffee-chat): deleted.')
+    const pages = (await listBookingPages(deps(), basic)).content[0]?.text ?? ''
+    expect(pages).toContain('Intro call')
+    expect(pages).not.toContain('slug: coffee-chat')
   })
 })
 

@@ -150,6 +150,8 @@
               "reference/mcp/stop-sharing-calendar",
               "reference/mcp/list-calendar-events",
               "reference/mcp/list-booking-pages",
+              "reference/mcp/create-booking-pages",
+              "reference/mcp/delete-booking-pages",
               "reference/mcp/list-bookings",
               "reference/mcp/approve-bookings",
               "reference/mcp/decline-or-cancel-bookings",

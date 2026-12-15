@@ -9,7 +9,7 @@ import { z } from 'zod'
 
 import { BOOKINGS_QUERY_LIMIT, type BookingPageRecord, type BookingRecord, type BookingStatus } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
-import { type BookingDeps, formatBookingTime, minutes, statusWords } from './booking-common.ts'
+import { type BookingDeps, formatBookingTime, minutes, resolvePage, statusWords } from './booking-common.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const STATUS_FILTERS = {
@@ -69,30 +69,6 @@ export interface ListBookingsContext {
 
 // A long window over a busy page could list hundreds.
 const MAX_BOOKINGS = 50
-
-type PageMatch = { ok: true; page: BookingPageRecord } | { ok: false; text: string }
-
-const listPagesInline = (pages: BookingPageRecord[]): string =>
-  pages.length === 0
-    ? 'The user has no booking pages.'
-    : `Booking pages: ${pages.map((p) => `${p.name} (slug: ${p.slug})`).join('; ')}.`
-
-// Strict: a name in any case or the exact slug; a miss or two matches lists
-// every page so the next call can name one.
-const resolvePage = (pages: BookingPageRecord[], wanted: string): PageMatch => {
-  const bySlug = pages.filter((p) => p.slug === wanted)
-  const matches = bySlug.length > 0 ? bySlug : pages.filter((p) => p.name.toLowerCase() === wanted.toLowerCase())
-  if (matches.length === 1 && matches[0]) {
-    return { ok: true, page: matches[0] }
-  }
-  if (matches.length > 1) {
-    return {
-      ok: false,
-      text: `More than one booking page is named ${wanted}: pass its slug. ${listPagesInline(pages)}`,
-    }
-  }
-  return { ok: false, text: `No booking page named ${wanted}. ${listPagesInline(pages)}` }
-}
 
 const formatBooking = (
   idx: number,

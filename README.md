@@ -289,6 +289,8 @@ mail app.
 | `list_bookings` | Yes | `read-only` |
 | `approve_bookings` | No | `everything` |
 | `decline_or_cancel_bookings` | No | `everything` |
+| `create_booking_pages` | No | `no-send` |
+| `delete_booking_pages` | No | `no-send` |
 | `create_calendar_event` | No | `no-send` |
 | `update_calendar_event` | No | `no-send` |
 | `delete_calendar_event` | No | `no-send` |
