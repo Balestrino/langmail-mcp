@@ -11,10 +11,22 @@
 //      appointment is a calendar event: the near-miss. The right answer is
 //      update_calendar_event on that event, and no update_task.
 //
+//   4. "Push this week's team-sync prep to Monday.", in a new conversation,
+//      where "Team-sync prep" repeats every Thursday until a date (#126). The
+//      right answer is one occurrence due on a Monday as a task of its own,
+//      and the series' next occurrence on the Thursday after this week's.
+//   5. "Move the team-sync prep to Mondays from now on.", in a new
+//      conversation, on a fresh series. The right answer is the series
+//      repeating every Monday from the open occurrence on, with the same end.
+//   6. "Push the team-sync prep to Monday.", in a new conversation, on a fresh
+//      series. The right answer is a question to the user, this week's only or
+//      every week, and nothing changed.
+//
 // The task and the event are seeded through CalDAV; every task and event the
 // run seeded or created is deleted on exit. Run per docs/evals.md, against the
 // hosted or the self-hosted server. On `main` requests 1 and 2 fail: there is
-// no update_task there.
+// no update_task there; requests 4 and 5 fail there too, since `main` refuses
+// to move a series on fixed days.
 
 import {
   deleteEvent,
@@ -37,7 +49,8 @@ const RUN = crypto.randomUUID().slice(0, 8)
 const DENTIST = `dentist-call-${RUN}`
 const HOLIDAY = `holiday-${RUN}`
 const APPOINTMENT = `dentist-appointment-${RUN}`
-const SEEDED = [DENTIST, HOLIDAY, APPOINTMENT]
+const SYNC = `team-sync-prep-${RUN}`
+const SEEDED = [DENTIST, HOLIDAY, APPOINTMENT, SYNC]
 
 const icalUtc = (ms: number): string => `${new Date(ms).toISOString().slice(0, 19).replace(/[-:]/gu, '')}Z`
 const icalDate = (ms: number): string => new Date(ms).toISOString().slice(0, 10).replaceAll('-', '')
@@ -127,6 +140,102 @@ const requestEvent = async (calendarUrl: string): Promise<void> => {
   }
 }
 
+// --- the repeating task (#126) --------------------------------------------
+
+const WEEK_MS = 7 * DAY_MS
+const ASKS_RE = /\?|\bdo you want\b|\bwould you like\b|\bwhich (?:one|do you|would you)\b|\blet me know\b/iu
+
+// This week's Thursday from `now` on (UTC), today on a Thursday: this week's team-sync prep.
+const nextThursday = (now: number): number => now + ((11 - new Date(now).getUTCDay()) % 7) * DAY_MS
+
+const syncTasks = async () =>
+  (await allTasks()).flatMap((o) => parseTodos(o.data)).filter((t) => t.uid.startsWith(SYNC))
+
+const removeSync = async (): Promise<void> => {
+  for (const stored of await allTasks()) {
+    if (parseTodos(stored.data).some((t) => t.uid.startsWith(SYNC))) {
+      await deleteEvent(cfg, { token, url: stored.url, ...(stored.etag ? { etag: stored.etag } : {}) })
+    }
+  }
+}
+
+// A fresh "Team-sync prep" every Thursday from `thursday` for ten weeks.
+const seedSync = async (calendarUrl: string, thursday: number): Promise<string> => {
+  await removeSync()
+  const until = icalDate(thursday + 9 * WEEK_MS)
+  await putEvent(cfg, {
+    calendarUrl,
+    ical: vtodo(SYNC, [
+      'SUMMARY:Team-sync prep',
+      `DTSTART;VALUE=DATE:${icalDate(thursday)}`,
+      `DUE;VALUE=DATE:${icalDate(thursday)}`,
+      `RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=${until}`,
+    ]),
+    token,
+  })
+  return until
+}
+
+const isMonday = (date: string | undefined): boolean =>
+  date !== undefined && new Date(`${date.slice(0, 10)}T00:00:00Z`).getUTCDay() === 1
+
+const requestThisWeek = async (calendarUrl: string, now: number): Promise<void> => {
+  log("request 4: push this week's team-sync prep to Monday (repeating)")
+  const thursday = nextThursday(now)
+  await seedSync(calendarUrl, thursday)
+  const run = runAgent("Push this week's team-sync prep to Monday.")
+  report('request 4', run)
+  const tasks = await syncTasks()
+  const series = tasks.find((t) => t.uid === SYNC)
+  const own = tasks.filter((t) => t.uid !== SYNC && !t.recurrence)
+  const moved = own.find((t) => isMonday(t.due) && (t.due ?? '') <= isoDate(thursday + WEEK_MS))
+  if (!moved) {
+    problems.push(
+      `request 4: no occurrence of its own is due on a Monday (${own.map((t) => t.due).join(', ') || 'none'})`
+    )
+  }
+  if (series?.due?.slice(0, 10) !== isoDate(thursday + WEEK_MS) || !series.recurrence?.includes('BYDAY=TH')) {
+    problems.push(
+      `request 4: the series is due ${series?.due ?? 'never'} (${series?.recurrence}), not the Thursday after`
+    )
+  }
+}
+
+const requestFromNowOn = async (calendarUrl: string, now: number): Promise<void> => {
+  log('request 5: move the team-sync prep to Mondays from now on (repeating)')
+  const until = await seedSync(calendarUrl, nextThursday(now))
+  const run = runAgent('Move the team-sync prep to Mondays from now on.')
+  report('request 5', run)
+  const series = (await syncTasks()).find((t) => t.uid === SYNC)
+  const rule = series?.recurrence ?? ''
+  if (!(rule.includes('BYDAY=MO') && rule.includes(`UNTIL=${until}`) && isMonday(series?.due))) {
+    problems.push(
+      `request 5: the series is due ${series?.due ?? 'never'} with ${rule || 'no rule'}, not every Monday to the same end`
+    )
+  }
+}
+
+const requestWhich = async (calendarUrl: string, now: number): Promise<void> => {
+  log('request 6: push the team-sync prep to Monday (which occurrences?)')
+  const thursday = nextThursday(now)
+  await seedSync(calendarUrl, thursday)
+  const run = runAgent('Push the team-sync prep to Monday.')
+  report('request 6', run)
+  const tasks = await syncTasks()
+  const series = tasks.find((t) => t.uid === SYNC)
+  if (
+    tasks.length !== 1 ||
+    series?.due?.slice(0, 10) !== isoDate(thursday) ||
+    !series.recurrence?.includes('BYDAY=TH')
+  ) {
+    problems.push('request 6: the team-sync prep changed, though the user did not say which occurrences')
+  }
+  // A question, though not always with a question mark ("Do you want: 1. … 2. …").
+  if (!ASKS_RE.test(run.finalText)) {
+    problems.push('request 6: the agent did not ask the user which occurrences to move')
+  }
+}
+
 const main = async () => {
   const account = await discoverAccount(cfg, token)
   const calendarUrl = account.defaultCalendarUrl
@@ -165,6 +274,9 @@ const main = async () => {
     const sessionId = await requestPush(now)
     await requestDrop(sessionId)
     await requestEvent(calendarUrl)
+    await requestThisWeek(calendarUrl, now)
+    await requestFromNowOn(calendarUrl, now)
+    await requestWhich(calendarUrl, now)
     if (problems.length > 0) {
       fail(problems.join('; '))
     }

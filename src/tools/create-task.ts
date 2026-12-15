@@ -234,7 +234,9 @@ export const makeLiveDeps = (
     })
   },
   listTaskLists: (token) => fetchTaskLists(cfg, token),
-  putTask: (params) => putEvent(cfg, params),
+  putTask: async (params) => {
+    await putEvent(cfg, params)
+  },
   resolveTimeZone,
 })
 

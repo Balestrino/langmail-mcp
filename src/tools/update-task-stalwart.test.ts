@@ -61,6 +61,7 @@ live('update_task against live Stalwart', () => {
   let workUrl = ''
   const dentist = `dentist-${run}`
   const plants = `plants-${run}`
+  const sync = `sync-${run}`
 
   const noJmap = {
     getSession: () => Promise.reject(new Error('unused')),
@@ -147,6 +148,30 @@ live('update_task against live Stalwart', () => {
       ),
       token: TOKEN,
     })
+    // Every Thursday until the end of January, 7 January skipped, 14 January changed.
+    await putEvent(cfg, {
+      calendarUrl,
+      ical: calendar(
+        'BEGIN:VTODO',
+        `UID:${sync}`,
+        'DTSTAMP:20261201T080000Z',
+        'SUMMARY:Team-sync prep',
+        'DTSTART;VALUE=DATE:20261217',
+        'DUE;VALUE=DATE:20261217',
+        'RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20270131',
+        'EXDATE;VALUE=DATE:20270107',
+        'END:VTODO',
+        'BEGIN:VTODO',
+        `UID:${sync}`,
+        'DTSTAMP:20261201T080000Z',
+        'RECURRENCE-ID;VALUE=DATE:20270114',
+        'SUMMARY:Team-sync prep (budget)',
+        'DTSTART;VALUE=DATE:20270114',
+        'DUE;VALUE=DATE:20270114',
+        'END:VTODO'
+      ),
+      token: TOKEN,
+    })
   })
 
   afterAll(async () => {
@@ -188,13 +213,46 @@ live('update_task against live Stalwart', () => {
   })
 
   test('a repeating task moves as a whole, its rule kept, and the new id is the one list_tasks shows', async () => {
-    const text = await update({ due: '2026-12-12', id: `${plants}#2026-12-10`, title: 'Water the ferns' })
+    expect(await update({ due: '2026-12-12', id: `${plants}#2026-12-10` })).toContain('pass occurrences:')
+    const text = await update({
+      due: '2026-12-12',
+      id: `${plants}#2026-12-10`,
+      occurrences: 'this-and-following',
+      title: 'Water the ferns',
+    })
     expect(text).toContain(`id: ${plants}#2026-12-12`)
     const data = await stored(calendarUrl, plants)
     expect(data).toContain('RRULE:FREQ=WEEKLY;COUNT=10')
     expect(data).toContain('X-OTHER-APP:kept')
     expect(parseTodos(data)[0]).toMatchObject({ due: '2026-12-12', start: '2026-12-12', title: 'Water the ferns' })
     expect(await list()).toContain(`id: ${plants}#2026-12-12`)
+  })
+
+  test('this: the occurrence becomes a task of its own, and the series goes on with its next one', async () => {
+    const text = await update({ due: '2026-12-21', id: `${sync}#2026-12-17`, occurrences: 'this' })
+    expect(text).toContain(`the series goes on with ${sync}#2026-12-24`)
+    expect(text).toContain(`id: ${sync}#2026-12-17 (the moved occurrence, a task of its own now)`)
+    const [copy] = parseTodos(await stored(calendarUrl, `${sync}#2026-12-17`))
+    expect(copy).toMatchObject({ due: '2026-12-21', status: 'NEEDS-ACTION' })
+    const data = await stored(calendarUrl, sync)
+    // Stalwart writes the rule's parts in its own order.
+    expect(data).toContain('RRULE:FREQ=WEEKLY;UNTIL=20270131;BYDAY=TH')
+    expect(data).toContain('EXDATE;VALUE=DATE:20270107')
+    expect(data).toContain('RECURRENCE-ID;VALUE=DATE:20270114')
+    const open = await list()
+    expect(open).toContain(`id: ${sync}#2026-12-17`)
+    expect(open).toContain(`id: ${sync}#2026-12-24`)
+  })
+
+  test('this-and-following: Thursdays become Mondays, the skipped and changed ones with them', async () => {
+    const text = await update({ due: '2026-12-28', id: `${sync}#2026-12-24`, occurrences: 'this-and-following' })
+    expect(text).toContain(`id: ${sync}#2026-12-28`)
+    const data = await stored(calendarUrl, sync)
+    expect(data).toContain('RRULE:FREQ=WEEKLY;UNTIL=20270131;BYDAY=MO')
+    expect(data).toContain('EXDATE;VALUE=DATE:20270111')
+    expect(data).toContain('RECURRENCE-ID;VALUE=DATE:20270118')
+    expect(parseTodos(data).find((t) => t.recurrenceId)?.due).toBe('2027-01-18')
+    expect(await list()).toContain(`id: ${sync}#2026-12-28`)
   })
 
   test('a list that does not exist names the task lists', async () => {

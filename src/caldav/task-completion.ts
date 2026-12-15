@@ -146,13 +146,13 @@ const movedLine = (c: Component, name: 'DTSTART' | 'DUE', value: string): string
   return line ? `${lineHead(line)}:${icalValue(value)}` : null
 }
 
-const COUNT_RE = /(^|;)COUNT=(\d+)/iu
+export const COUNT_RE = /(^|;)COUNT=(\d+)/iu
 
-const lowerCount = (rrule: string, by: number): string =>
+export const lowerCount = (rrule: string, by: number): string =>
   rrule.replace(COUNT_RE, (_all, lead: string, n: string) => `${lead}COUNT=${Math.max(1, Number(n) - by)}`)
 
 // Where the occurrence on `wall` (the anchor's wall clock) has its start and due.
-const occurrenceTimes = (master: ParsedTodo, step: OpenStep, wall: number): { due?: string; start?: string } => {
+export const occurrenceTimes = (master: ParsedTodo, step: OpenStep, wall: number): { due?: string; start?: string } => {
   const start = startOf(master)
   const due = dueOf(master)
   return {
@@ -178,11 +178,21 @@ const COPY_DROPS = [
   'SEQUENCE',
 ]
 
-// The completed copy of the open occurrence: the master's lines, with the
-// override's in their place when another app changed that occurrence, at the
-// occurrence's dates. Its own RELATED-TO lines (a subtask's parent) stay, and
-// a SIBLING one links it to the series.
-const completedCopy = (cal: StoredCalendar, master: Stored, source: Stored, step: OpenStep, now: Date): string => {
+// A copy of the open occurrence as a task of its own: the master's lines, with
+// the override's in their place when another app changed that occurrence, at
+// the occurrence's dates. Its own RELATED-TO lines (a subtask's parent) stay,
+// and a SIBLING one links it to the series. complete_tasks writes it completed
+// and without alarms; update_task's `occurrences: "this"` writes it open, with
+// the occurrence's alarms (fixed-time ones moved to the occurrence).
+export const occurrenceCopy = (
+  cal: StoredCalendar,
+  master: Stored,
+  source: Stored,
+  step: OpenStep,
+  now: Date,
+  state: TaskState,
+  timeZone: string
+): string => {
   const times = occurrenceTimes(master.todo, step, step.current.wall)
   const own = (name: 'DTSTART' | 'DUE', value: string | undefined): string | null => {
     const line = propertyLine(source.component, name)
@@ -191,17 +201,38 @@ const completedCopy = (cal: StoredCalendar, master: Stored, source: Stored, step
     }
     return value ? movedLine(master.component, name, value) : null
   }
-  const fromMaster = withoutSubcomponents(withoutProperties(master.component, COPY_DROPS))
-  const fromOverride = source === master ? [] : withoutProperties(source.component, COPY_DROPS).entries
-  const overridden = new Set(fromOverride.filter((e) => !e.key.startsWith('BEGIN:')).map((e) => e.key))
-  const base = {
-    ...fromMaster,
-    entries: [
-      ...fromMaster.entries.filter((e) => !overridden.has(e.key)),
-      ...fromOverride.filter((e) => !e.key.startsWith('BEGIN:')),
-      { key: 'RELATED-TO', lines: [`RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`] },
-    ],
+  const overrideAlarms = source !== master && source.component.entries.some((e) => e.key === 'BEGIN:VALARM')
+  const alarmsFrom = (): Component => {
+    const { anchor } = step
+    const byMs =
+      instantOf({ ...anchor, value: wallValue(step.current.wall, anchor) }, timeZone) -
+      instantOf({ ...anchor, value: wallValue(step.anchorWall, anchor) }, timeZone)
+    return shiftedAlarms(master.component, Number.isNaN(byMs) ? 0 : byMs)
   }
+  const keepAlarms = state === 'open' && !overrideAlarms
+  const masterPart = withoutProperties(keepAlarms ? alarmsFrom() : master.component, COPY_DROPS)
+  const fromMaster = keepAlarms ? masterPart : withoutSubcomponents(masterPart)
+  const overridePart = source === master ? [] : withoutProperties(source.component, COPY_DROPS).entries
+  const fromOverride = state === 'open' ? overridePart : overridePart.filter((e) => !e.key.startsWith('BEGIN:'))
+  const overridden = new Set(fromOverride.filter((e) => !e.key.startsWith('BEGIN:')).map((e) => e.key))
+  const properties = [
+    ...fromMaster.entries.filter((e) => !(overridden.has(e.key) || e.key.startsWith('BEGIN:'))),
+    ...fromOverride.filter((e) => !e.key.startsWith('BEGIN:')),
+    { key: 'RELATED-TO', lines: [`RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`] },
+  ]
+  const alarms = [
+    ...fromMaster.entries.filter((e) => e.key.startsWith('BEGIN:')),
+    ...fromOverride.filter((e) => e.key.startsWith('BEGIN:')),
+  ]
+  const base = { ...fromMaster, entries: [...properties, ...alarms] }
+  const status: Record<string, string> =
+    state === 'done'
+      ? {
+          STATUS: 'STATUS:COMPLETED',
+          COMPLETED: `COMPLETED:${utcStamp(now)}`,
+          'PERCENT-COMPLETE': 'PERCENT-COMPLETE:100',
+        }
+      : { STATUS: 'STATUS:NEEDS-ACTION' }
   const copy = withProperties(base, {
     UID: `UID:${master.todo.uid}#${step.current.date}`,
     DTSTART: own('DTSTART', times.start),
@@ -209,9 +240,7 @@ const completedCopy = (cal: StoredCalendar, master: Stored, source: Stored, step
     CREATED: `CREATED:${utcStamp(now)}`,
     DTSTAMP: `DTSTAMP:${utcStamp(now)}`,
     'LAST-MODIFIED': `LAST-MODIFIED:${utcStamp(now)}`,
-    STATUS: 'STATUS:COMPLETED',
-    COMPLETED: `COMPLETED:${utcStamp(now)}`,
-    'PERCENT-COMPLETE': 'PERCENT-COMPLETE:100',
+    ...status,
   })
   return serializeCalendar({
     components: [...cal.components.filter((c) => c.name === 'VTIMEZONE'), copy],
@@ -229,7 +258,7 @@ export const ICAL_UTC_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u
 
 // Alarms at a fixed time (an absolute TRIGGER, as Apple Reminders writes
 // them) moved by `byMs` with the series; relative ones follow its dates.
-const shiftedAlarms = (c: Component, byMs: number): Component => ({
+export const shiftedAlarms = (c: Component, byMs: number): Component => ({
   ...c,
   entries: c.entries.map((e) =>
     e.key === 'BEGIN:VALARM'
@@ -271,6 +300,34 @@ const completeOccurrence = (
       update: replaced(last, master.component, withState(master.component, 'done', now)),
     }
   }
+  const series = movedOn({ cal, master, now, source, step, timeZone })
+  return {
+    create: occurrenceCopy(cal, master, source, step, now, 'done', timeZone),
+    outcome: { kind: 'changed', ...(series.next ? { next: series.next } : {}), title },
+    update: series.update,
+  }
+}
+
+export interface MovedOnParams {
+  cal: StoredCalendar
+  master: Stored
+  now: Date
+  // The open occurrence: the master, or the override another app wrote for it.
+  source: Stored
+  step: OpenStep
+  timeZone: string
+}
+
+// The series moved on past its open occurrence, which a copy takes over: its
+// DTSTART, DUE and fixed-time alarms at the next open occurrence, a COUNT
+// lowered by the occurrences it passes, and the open occurrence's own override
+// gone. `next` is the occurrence open afterwards; the caller makes sure there is one.
+export const movedOn = (p: MovedOnParams): { next?: { due?: string; id: string }; update: string } => {
+  const { cal, master, now, source, step, timeZone } = p
+  const following = step.following
+  if (!following) {
+    return { update: serializeCalendar(cal) }
+  }
   const times = occurrenceTimes(master.todo, step, following.wall)
   const rrule = propertyLine(master.component, 'RRULE') ?? ''
   const { anchor } = step
@@ -289,8 +346,7 @@ const completeOccurrence = (
   const nextDate = new Date(following.wall).toISOString().slice(0, 10)
   const due = formatDue(times.due, master.todo.dueTzid)
   return {
-    create: completedCopy(cal, master, source, step, now),
-    outcome: { kind: 'changed', next: { id: `${master.todo.uid}#${nextDate}`, ...(due ? { due } : {}) }, title },
+    next: { id: `${master.todo.uid}#${nextDate}`, ...(due ? { due } : {}) },
     update: replaced(kept, master.component, moved),
   }
 }

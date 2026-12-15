@@ -28,7 +28,7 @@ import { parseEvents } from '../ical/index.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { type CalendarObject, type CalendarSummary, type DiscoveredAccount } from './types.ts'
 
-class CalDavError extends Error {
+export class CalDavError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -308,17 +308,20 @@ export interface PutEventParams {
 // docs/upstream/stalwart/caldav-resource-name-encoding-asymmetric.md.
 export const newEventResourceName = (): string => `${crypto.randomUUID()}.ics`
 
-export const putEvent = async (cfg: CalDavConfig, p: PutEventParams): Promise<void> => {
+// Returns the URL of the object it created.
+export const putEvent = async (cfg: CalDavConfig, p: PutEventParams): Promise<string> => {
+  const filename = newEventResourceName()
   const res = await createCalendarObject({
     calendar: { url: withTrailingSlash(p.calendarUrl) },
     fetchOptions: deadline(),
-    filename: newEventResourceName(),
+    filename,
     headers: authHeaders(cfg, p.token),
     iCalString: p.ical,
   })
   if (!res.ok) {
     throw new CalDavError(res.status, `caldav PUT returned ${res.status}`)
   }
+  return `${withTrailingSlash(p.calendarUrl)}${filename}`
 }
 
 // tsdav stringifies a missing getetag as the literal "undefined"; treat

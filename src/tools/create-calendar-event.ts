@@ -302,7 +302,9 @@ export const makeLiveDeps = (
   collectAttendees?: AttendeeWriteThrough
 ): CreateCalendarEventDeps => ({
   discover: (token) => discoverAccount(cfg, token),
-  putEvent: (params) => putEvent(cfg, params),
+  putEvent: async (params) => {
+    await putEvent(cfg, params)
+  },
   resolveTimeZone,
   ...(collectAttendees ? { collectAttendees } : {}),
 })

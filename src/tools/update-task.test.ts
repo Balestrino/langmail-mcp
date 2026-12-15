@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type MoveEventOutcome } from '../caldav/client.ts'
+import { CalDavError, type MoveEventOutcome } from '../caldav/client.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { parseTodos } from '../ical/index.ts'
 import { type UpdateTaskDeps, updateTask, updateTaskInput } from './update-task.ts'
@@ -15,7 +15,21 @@ const [REMINDERS, WORK] = LISTS as [CalendarSummary, CalendarSummary]
 const todo = (...lines: string[]): string =>
   ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTODO', ...lines, 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n')
 
-const store = (initial: Record<string, Record<string, string>>, moveOutcome?: MoveEventOutcome | Error) => {
+// What the fake server fails: `update` refuses the series, `updateBreaks`
+// breaks off after storing it.
+interface Fail {
+  create?: boolean
+  createBreaks?: boolean
+  delete?: boolean
+  update?: boolean
+  updateBreaks?: boolean
+}
+
+const store = (
+  initial: Record<string, Record<string, string>>,
+  moveOutcome?: MoveEventOutcome | Error,
+  fail: Fail = {}
+) => {
   const objects = new Map<string, CalendarObject[]>()
   for (const [list, byName] of Object.entries(initial)) {
     objects.set(
@@ -25,7 +39,34 @@ const store = (initial: Record<string, Record<string, string>>, moveOutcome?: Mo
   }
   const writes: string[] = []
   let version = 1
+  let created = 0
   const deps: UpdateTaskDeps = {
+    createTask: ({ calendarUrl, ical }) => {
+      writes.push(`create ${calendarUrl}`)
+      if (fail.create) {
+        return Promise.reject(new CalDavError(500, 'refused'))
+      }
+      if (fail.createBreaks) {
+        return Promise.reject(new Error('timed out'))
+      }
+      created += 1
+      const url = `${calendarUrl}new-${created}.ics`
+      objects.set(calendarUrl, [...(objects.get(calendarUrl) ?? []), { data: ical, etag: '"1"', url }])
+      return Promise.resolve(url)
+    },
+    deleteTask: ({ url }) => {
+      writes.push(`delete ${url}`)
+      if (fail.delete) {
+        return Promise.reject(new Error('500'))
+      }
+      for (const [list, held] of objects) {
+        objects.set(
+          list,
+          held.filter((o) => o.url !== url)
+        )
+      }
+      return Promise.resolve()
+    },
     fetchTasks: ({ calendarUrl }) => Promise.resolve(structuredClone(objects.get(calendarUrl) ?? [])),
     listTaskLists: () => Promise.resolve(LISTS),
     moveTask: ({ destination, url }) => {
@@ -52,18 +93,21 @@ const store = (initial: Record<string, Record<string, string>>, moveOutcome?: Mo
     resolveTimeZone: () => Promise.resolve('Europe/Berlin'),
     updateTask: ({ etag, ical, url }) => {
       writes.push(`update ${url}`)
+      if (fail.update) {
+        return Promise.reject(new CalDavError(500, 'refused'))
+      }
       for (const list of objects.values()) {
         const found = list.find((o) => o.url === url)
         if (found) {
           if (found.etag !== etag) {
-            return Promise.reject(new Error('412'))
+            return Promise.reject(new CalDavError(412, 'precondition failed'))
           }
           version += 1
           found.data = ical
           found.etag = `"${version}"`
         }
       }
-      return Promise.resolve()
+      return fail.updateBreaks ? Promise.reject(new Error('timed out')) : Promise.resolve()
     },
   }
   const stored = (uid: string) =>
@@ -78,7 +122,7 @@ const run = (deps: UpdateTaskDeps, args: Record<string, unknown>) =>
 
 const textOf = (result: { content: { text: string }[] }): string => result.content[0]?.text ?? ''
 
-const fixture = (moveOutcome?: MoveEventOutcome | Error) =>
+const fixture = (moveOutcome?: MoveEventOutcome | Error, fail?: Fail) =>
   store(
     {
       [REMINDERS.url]: {
@@ -99,6 +143,13 @@ const fixture = (moveOutcome?: MoveEventOutcome | Error) =>
           'DUE;VALUE=DATE:20261201',
           'RRULE:FREQ=MONTHLY'
         ),
+        'sync.ics': todo(
+          'UID:sync',
+          'SUMMARY:Team-sync prep',
+          'DTSTART;VALUE=DATE:20261210',
+          'DUE;VALUE=DATE:20261210',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH'
+        ),
         'shared.ics': todo('UID:shared', 'SUMMARY:Review the budget', 'ORGANIZER:mailto:lead@example.com'),
         'twin.ics': todo('UID:twin', 'SUMMARY:Twin'),
       },
@@ -106,7 +157,8 @@ const fixture = (moveOutcome?: MoveEventOutcome | Error) =>
         'twin.ics': todo('UID:twin', 'SUMMARY:Twin'),
       },
     },
-    moveOutcome
+    moveOutcome,
+    fail
   )
 
 describe('update_task', () => {
@@ -204,7 +256,7 @@ describe('update_task', () => {
 
   test('moving a repeating task’s due date prints its open occurrence’s new id, which complete_tasks takes', async () => {
     const { deps, stored } = fixture()
-    const result = await run(deps, { due: '2026-12-04', id: 'rent#2026-12-01' })
+    const result = await run(deps, { due: '2026-12-04', id: 'rent#2026-12-01', occurrences: 'this-and-following' })
     expect(textOf(result)).toContain('id: rent#2026-12-04 (its next occurrence moved, so this is its id now)')
     expect(stored('rent')[0]?.object.data).toContain('DTSTART;VALUE=DATE:20261204')
     expect(stored('rent')[0]?.object.data).toContain('RRULE:FREQ=MONTHLY')
@@ -228,6 +280,12 @@ describe('update_task', () => {
       [{ id: 'shared', title: 'x' }, 'is assigned'],
       [{ id: 'twin', title: 'x' }, 'is in more than one list (Reminders, Work)'],
       [{ due: 'none', id: 'rent#2026-12-01' }, 'a repeating task needs a date to repeat from'],
+      [{ due: '2026-12-04', id: 'rent#2026-12-01' }, 'repeats: pass occurrences: "this" to move only this occurrence'],
+      [{ id: 'rent#2026-12-01', occurrences: 'this', title: 'x' }, 'pass due with it'],
+      [
+        { due: '2026-12-04', id: 'rent#2027-01-01', occurrences: 'this' },
+        'Pass the open occurrence’s id, rent#2026-12-01',
+      ],
       [{ id: 'dentist' }, 'Pass at least one of'],
     ]
     for (const [args, words] of cases) {
@@ -251,5 +309,119 @@ describe('update_task', () => {
     const result = await run(deps, { id: 'dentist', title: 'x' })
     expect(result.isError).toBe(true)
     expect(textOf(result)).toContain('changed meanwhile')
+  })
+
+  describe('a repeating task’s due date', () => {
+    test('this: the occurrence becomes a task of its own, and the series goes on', async () => {
+      const { deps, stored, writes } = fixture()
+      const result = await run(deps, {
+        due: '2026-12-14',
+        id: 'sync#2026-12-10',
+        occurrences: 'this',
+        priority: 'high',
+      })
+      expect(textOf(result)).toBe(
+        [
+          'Task "Team-sync prep": this occurrence is now a task of its own in the list Reminders; the series goes on with sync#2026-12-17, due 2026-12-17.',
+          'due: 2026-12-14',
+          'priority: high',
+          'id: sync#2026-12-10 (the moved occurrence, a task of its own now)',
+        ].join('\n')
+      )
+      expect(writes).toEqual([`create ${REMINDERS.url}`, `update ${REMINDERS.url}sync.ics`])
+      const [copy] = parseTodos(stored('sync#2026-12-10')[0]?.object.data ?? '')
+      expect(copy).toMatchObject({ due: '2026-12-14', priority: 1, status: 'NEEDS-ACTION', uid: 'sync#2026-12-10' })
+      expect(copy?.recurrence).toBeUndefined()
+      const [series] = parseTodos(stored('sync')[0]?.object.data ?? '')
+      expect(series).toMatchObject({ due: '2026-12-17', recurrence: 'FREQ=WEEKLY;BYDAY=TH' })
+      // The series keeps its priority: the call's changes went to the occurrence.
+      expect(series?.priority).toBeUndefined()
+    })
+
+    test('this with a list writes the occurrence there and leaves the series', async () => {
+      const { deps, stored, writes } = fixture()
+      await run(deps, { due: '2026-12-14', id: 'sync', list: 'Work', occurrences: 'this' })
+      expect(writes).toEqual([`create ${WORK.url}`, `update ${REMINDERS.url}sync.ics`])
+      expect(stored('sync#2026-12-10')[0]?.list).toBe(WORK.url)
+      expect(stored('sync')[0]?.list).toBe(REMINDERS.url)
+    })
+
+    test('this: when the series cannot be written, the new task is deleted again', async () => {
+      const { deps, stored, writes } = fixture(undefined, { update: true })
+      const result = await run(deps, { due: '2026-12-14', id: 'sync', occurrences: 'this' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('Nothing was changed')
+      expect(writes).toEqual([
+        `create ${REMINDERS.url}`,
+        `update ${REMINDERS.url}sync.ics`,
+        `delete ${REMINDERS.url}new-1.ics`,
+      ])
+      expect(stored('sync#2026-12-10')).toEqual([])
+      const twice = await run(fixture(undefined, { delete: true, update: true }).deps, {
+        due: '2026-12-14',
+        id: 'sync',
+        occurrences: 'this',
+      })
+      expect(textOf(twice)).toContain('now shows twice')
+    })
+
+    test('this: when the series write breaks off, the new task is kept', async () => {
+      const { deps, stored, writes } = fixture(undefined, { updateBreaks: true })
+      const result = await run(deps, { due: '2026-12-14', id: 'sync', occurrences: 'this' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('may or may not have happened')
+      expect(writes).toEqual([`create ${REMINDERS.url}`, `update ${REMINDERS.url}sync.ics`])
+      expect(stored('sync#2026-12-10')).toHaveLength(1)
+    })
+
+    test('this: a refused write changes nothing; one that broke off says to check first', async () => {
+      const refused = await run(fixture(undefined, { create: true }).deps, {
+        due: '2026-12-14',
+        id: 'sync',
+        occurrences: 'this',
+      })
+      expect(textOf(refused)).toContain('Nothing was changed')
+      const broke = fixture(undefined, { createBreaks: true })
+      const result = await run(broke.deps, { due: '2026-12-14', id: 'sync', occurrences: 'this' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('may or may not have happened')
+      expect(broke.writes).toEqual([`create ${REMINDERS.url}`])
+    })
+
+    test('this-and-following moves the series to the new day', async () => {
+      const { deps, stored } = fixture()
+      const result = await run(deps, { due: '2026-12-14', id: 'sync#2026-12-10', occurrences: 'this-and-following' })
+      expect(textOf(result)).toContain('id: sync#2026-12-14 (its next occurrence moved, so this is its id now)')
+      expect(parseTodos(stored('sync')[0]?.object.data ?? '')[0]).toMatchObject({
+        due: '2026-12-14',
+        recurrence: 'FREQ=WEEKLY;BYDAY=MO',
+      })
+    })
+
+    test('a series that cannot move offers moving only this occurrence, if the user agrees', async () => {
+      const { deps, objects, writes } = fixture()
+      objects.get(REMINDERS.url)?.push({
+        data: todo('UID:pos', 'SUMMARY:Review', 'DUE;VALUE=DATE:20261210', 'RRULE:FREQ=MONTHLY;BYDAY=TH;BYSETPOS=2'),
+        etag: '"1"',
+        url: `${REMINDERS.url}pos.ics`,
+      })
+      const result = await run(deps, { due: '2026-12-14', id: 'pos', occurrences: 'this-and-following' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('Moving only this occurrence (occurrences: "this") still works: ask the user')
+      expect(writes).toEqual([])
+    })
+
+    test('a date that has a record of its own already is refused', async () => {
+      const { deps, objects, writes } = fixture()
+      objects.get(REMINDERS.url)?.push({
+        data: todo('UID:sync#2026-12-14', 'SUMMARY:Team-sync prep', 'STATUS:COMPLETED'),
+        etag: '"1"',
+        url: `${REMINDERS.url}done.ics`,
+      })
+      const result = await run(deps, { due: '2026-12-14', id: 'sync', occurrences: 'this-and-following' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('already has a record of its own')
+      expect(writes).toEqual([])
+    })
   })
 })

@@ -25,7 +25,21 @@ An alert set at a fixed time stays where it was when the due date moves; the res
 
 ## Repeating tasks
 
-A change applies to the whole series; the id `list_tasks` prints for its open occurrence (`…#2026-12-10`) names the series. A completed occurrence's id (from `list_tasks` with `status: "completed"`) names that completed record alone. A new due date moves the series: its open occurrence falls due then, the ones after it follow the repeat rule from there, and the result prints the occurrence's new id. The series' due date cannot be changed here, and the call says so, when its repeat rule fixes the days it falls on (such as "every Thursday") or ends on a date, when some occurrences were changed, added or skipped on their own, or to remove it, since a repeating task needs a date to repeat from. A title, notes or priority that one occurrence carries on its own changes too, and `remindAt` takes alerts off single occurrences. Moving a repeating task to another list moves the series; the records of occurrences ticked off before stay in the old list.
+The id `list_tasks` prints for a repeating task's open occurrence (`…#2026-12-10`) names the series. A title, notes, priority, alert or list change applies to the whole series and needs nothing more: a title, notes or priority that one occurrence carries on its own changes too, `remindAt` takes alerts off single occurrences, and moving the series to another list leaves the records of occurrences ticked off before in the old list. A completed occurrence's id (from `list_tasks` with `status: "completed"`) names that completed record alone.
+
+A new due date needs `occurrences`, which says which occurrences it moves:
+
+- **`this`** moves only the open occurrence ("push this week's team-sync prep to Monday"). It becomes a task of its own, due on the new date, with the id `<series id>#<its original date>`: the id `complete_tasks` gives an occurrence's record. The series goes on with its next occurrence, and its repeat rule, end date and the occurrences changed, added or skipped on their own stay as they were. Every other change in the same call (title, notes, priority, alert, list) goes to that occurrence only; with `list`, it is written to that list and the series stays where it is.
+- **`this-and-following`** moves the open occurrence and every later one ("move the team-sync prep to Mondays from now on"). The repeat rule follows the new date: "every Thursday" becomes "every Monday", "on the 1st" becomes "on the 3rd", "the first Thursday" becomes "the first Monday", and a time of day takes the new time. Weekly days all shift by as many days, so a series on several days keeps its spacing. The end date stays (an `UNTIL` date as it was, a `COUNT` less the occurrences before the open one), later occurrences changed or skipped on their own move to the same place in the new series (one the moved series now ends before goes), added dates stay, and alerts at a fixed time move with the series. A new time is written in the series' own time zone, the same moment as the one asked for. The result prints the open occurrence's new id.
+
+Without `occurrences`, a due change to a repeating task changes nothing, and the call answers with both options: the agent asks the user which they meant. `occurrences` without a due date is refused too, since it only says which occurrences a due date moves. The due date is not changed, and the call says why, when:
+
+- it would be removed: a repeating task needs a date to repeat from;
+- the repeat rule could not be read, or the series has no open occurrence;
+- the id names an occurrence other than the open one (the result names the open one's id);
+- the occurrence on the new date already has a record of its own;
+- with `this`, the open occurrence is the series' last: `this-and-following` moves it;
+- with `this-and-following`, the rule cannot be moved faithfully (it uses `BYSETPOS`, `BYYEARDAY` or `BYWEEKNO`, repeats every other week or less often on several days, or filters the days of a daily rule in a way the new date does not fit), the new date is after the series' end, or on or before an occurrence ticked off already, or it turns a date into a time (or the other way round), or a time with no time zone into one with a zone, on a series with an end date or with changed, skipped or added occurrences. Moving only the open occurrence with `this` then still works, unless it is the series' last; the result says which, and tells the agent to ask the user before moving only one occurrence instead of all of them.
 
 ## Parameters
 
@@ -45,6 +59,10 @@ A change applies to the whole series; the id `list_tasks` prints for its open oc
   The new notes, up to 5,000 characters, replacing the old ones. `""` clears them.
 </ParamField>
 
+<ParamField body="occurrences" type="string">
+  Which occurrences of a repeating task a new due date moves: `this` (only the open one) or `this-and-following` (it and every later one). Required to change a repeating task's due date; ignored for a one-off task, and refused without `due` on a repeating one. See [Repeating tasks](#repeating-tasks).
+</ParamField>
+
 <ParamField body="priority" type="string">
   `high`, `medium` or `low`; `"none"` removes it.
 </ParamField>
@@ -61,11 +79,13 @@ At least one of these besides `id` is required.
 
 ## Result
 
-The first line names the task and its list, and whether it moved. Then one line for each thing that changed (`title:`, `due:`, `priority:`, `notes:`, `alert:`), an `alert:` line when the due date moved and the task kept an alert at a fixed time, and the `id:`, which for a repeating task whose due date moved is its open occurrence's new id. An alert time already passed is marked, since it will not alert.
+The first line names the task and its list, and whether it moved; for `occurrences: "this"`, that the occurrence is now a task of its own, in which list, and the series' next occurrence with its due date. Then one line for each thing that changed (`title:`, `due:`, `priority:`, `notes:`, `alert:`), an `alert:` line when the due date moved and the task kept an alert at a fixed time (or moved it with the series), and the `id:`: for a repeating task whose due date moved, its open occurrence's new id, or with `this` the id of the occurrence that became its own task. An alert time already passed is marked, since it will not alert.
+
+For `this`, the occurrence is written first and the series moved on after it. If the server refuses the series, the occurrence's new task is deleted again and nothing changed; should that delete fail too, the result says the occurrence now shows twice. If a write broke off, the new task is kept and the result says the write may or may not have happened: check with `list_tasks` before trying again.
 
 A move the server refused (the other list holds a task with the same id or the same stored name, the account may not write there, or another server error) is named in the first line; the other changes in the call are made, and a call that only moved the task is an error. A move that broke off may or may not have happened: check with `list_tasks` before trying again.
 
-The call is an error, and changes nothing, when it names nothing to change, the account has no task list or none could be read, no task has the id, a task with that id is in two lists, the task is assigned (it has an organizer or attendees, and changing it could send mail), the `list` names no task list, a repeating task's due date cannot change as asked, or the task changed meanwhile.
+The call is an error, and changes nothing, when it names nothing to change, the account has no task list or none could be read, no task has the id, a task with that id is in two lists, the task is assigned (it has an organizer or attendees, and changing it could send mail), the `list` names no task list, a repeating task's due date changes without `occurrences` or cannot change as asked, or the task changed meanwhile.
 
 ## Example
 

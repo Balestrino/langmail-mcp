@@ -168,10 +168,10 @@ const openEntry = (todo: ParsedTodo, timeZone: string): TaskEntry => {
 // A floating series is matched on its wall clock read as UTC, as the parser
 // reads its RECURRENCE-ID.
 const isFloating = (time: TaskTime): boolean => !(time.allDay || time.tzid || time.value.endsWith('Z'))
-const occurrenceKey = (wall: number, anchor: TaskTime, timeZone: string): number =>
+export const occurrenceKey = (wall: number, anchor: TaskTime, timeZone: string): number =>
   anchor.allDay || isFloating(anchor) ? wall : instantOf({ ...anchor, value: wallValue(wall, anchor) }, timeZone)
 
-const excludedKey = (value: string, anchor: TaskTime, timeZone: string): number => {
+export const excludedKey = (value: string, anchor: TaskTime, timeZone: string): number => {
   if (anchor.allDay) {
     return Date.parse(value.slice(0, 10))
   }

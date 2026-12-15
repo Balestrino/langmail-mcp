@@ -217,7 +217,9 @@ export const completeTasks = async (deps: CompleteTasksDeps, ctx: CompleteTasksC
 export const makeLiveDeps = (cfg: CalDavConfig, resolveTimeZone: AccountTimeZoneResolver): CompleteTasksDeps => ({
   fetchTasks: (params) => fetchTasks(cfg, params),
   listTaskLists: (token) => fetchTaskLists(cfg, token),
-  putTask: (params) => putEvent(cfg, params),
+  putTask: async (params) => {
+    await putEvent(cfg, params)
+  },
   resolveTimeZone,
   updateTask: (params) => updateEvent(cfg, params),
 })
