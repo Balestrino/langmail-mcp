@@ -1,3 +1,9 @@
+# [1.2.0](https://github.com/langmail/langmail-mcp/compare/v1.1.0...v1.2.0) (2026-12-15)
+
+### Features
+
+* **self-hosted:** save downloads into a folder shared with the server ([#205](https://github.com/langmail/langmail-mcp/issues/205)) ([b76df9b](https://github.com/langmail/langmail-mcp/commit/b76df9bf5ef8527e5c7446591a26ff28dea8a10b)), closes [#195](https://github.com/langmail/langmail-mcp/issues/195)
+
 # [1.1.0](https://github.com/langmail/langmail-mcp/compare/v1.0.0...v1.1.0) (2026-12-15)
 
 ### Features
