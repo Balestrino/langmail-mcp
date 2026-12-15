@@ -18,7 +18,11 @@
 // enforced on the actual stream, not the declared length.
 
 import { lookup } from 'node:dns/promises'
-import { BlockList, isIPv4, isIPv6 } from 'node:net'
+import { type IncomingMessage } from 'node:http'
+import { request } from 'node:https'
+import { BlockList, isIPv4, isIPv6, type LookupFunction } from 'node:net'
+import { pipeline, Readable, type Transform } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 
 import { logger } from '../logger/index.ts'
 
@@ -220,21 +224,93 @@ const pinCandidates = async (hostname: string, resolve: ResolveHost, signal: Abo
   return [...addresses.filter((address) => !isIPv6(address)), ...addresses.filter((address) => isIPv6(address))]
 }
 
-// The URL with its hostname swapped for the pinned address. The original
-// hostname still goes out as the Host header and as the TLS server name, so
-// virtual hosting works and the certificate is verified against the name
-// the sender wrote, not the IP.
-const pinnedUrl = (url: URL, address: string): string => {
-  const pinned = new URL(url)
-  const host = isIPv6(address) ? `[${address}]` : address
-  pinned.hostname = host
-  // The hostname setter silently ignores a value it cannot parse, which
-  // would leave the fetch unpinned; refuse instead.
-  if (pinned.hostname !== new URL(`https://${host}`).hostname) {
-    throw new Error('image proxy could not pin the upstream address')
-  }
-  return pinned.toString()
+// Fetches the upstream URL over a connection to one checked address. Takes
+// the address rather than resolving the hostname itself, so the connection
+// goes where pinCandidates checked; injectable so tests need no network.
+export type PinnedFetch = (url: URL, address: string, signal: AbortSignal) => Promise<Response>
+
+const decoders: Record<string, () => Transform> = {
+  br: () => createBrotliDecompress(),
+  deflate: () => createInflate(),
+  gzip: () => createGunzip(),
+  'x-gzip': () => createGunzip(),
 }
+
+// The node:https response as a web Response, its body decoded as fetch
+// would decode it.
+const toResponse = (res: IncomingMessage): Response => {
+  const encoding = (res.headers['content-encoding'] ?? '').trim().toLowerCase() || 'identity'
+  const decoder = decoders[encoding]
+  if (!(decoder || encoding === 'identity')) {
+    throw new Error('image proxy upstream used an unknown content encoding')
+  }
+  const headers = new Headers()
+  for (const [name, value] of Object.entries(res.headers)) {
+    if (typeof value === 'string') {
+      headers.set(name, value)
+    }
+  }
+  // Decoded here, the body no longer has the declared length.
+  if (decoder) {
+    headers.delete('content-length')
+  }
+  // A 204 or 304 cannot carry a body in a web Response.
+  if (res.statusCode === 204 || res.statusCode === 304) {
+    res.resume()
+    return new Response(null, { headers, status: res.statusCode })
+  }
+  // pipeline, not pipe: a connection cut mid-body must error the decoded
+  // stream too, not leave it waiting for an end.
+  const source = decoder ? pipeline(res, decoder(), () => undefined) : res
+  return new Response(Readable.toWeb(source) as ReadableStream<Uint8Array>, { headers, status: res.statusCode })
+}
+
+// node:https under both runtimes: its `lookup` hands the socket the checked
+// address, while the URL keeps the hostname, so the Host header, SNI and the
+// certificate check all use the name the sender wrote. Fetch cannot pin this
+// way on Node: its `tls.serverName` is Bun's and Node ignores it.
+// node:https follows no redirect, so a 3xx comes back as a response that
+// fails `ok`: a redirect could bounce to a host neither check ever saw.
+// `ca` is for tests; the default trusts the runtime's roots.
+export const createPinnedFetch =
+  (options: { ca?: string } = {}): PinnedFetch =>
+  (url, address, signal) =>
+    new Promise<Response>((resolve, reject) => {
+      const family = isIPv6(address) ? 6 : 4
+      const pinnedLookup: LookupFunction = (_hostname, lookupOptions, callback) => {
+        if (lookupOptions.all) {
+          callback(null, [{ address, family }])
+        } else {
+          callback(null, address, family)
+        }
+      }
+      const req = request(
+        url,
+        {
+          // No pooled socket: the agent keys sockets by host and port, so a
+          // kept-alive one would carry this request to the address an earlier
+          // request was pinned to, skipping `lookup`.
+          agent: false,
+          ca: options.ca,
+          // A generic User-Agent, as fetch sends one: some image hosts refuse
+          // a request without it.
+          headers: { 'accept-encoding': 'br, gzip, deflate', 'user-agent': 'Mozilla/5.0 (compatible; image-proxy)' },
+          lookup: pinnedLookup,
+          servername: url.hostname,
+          signal,
+        },
+        (res) => {
+          try {
+            resolve(toResponse(res))
+          } catch (error) {
+            res.destroy()
+            reject(error)
+          }
+        }
+      )
+      req.on('error', reject)
+      req.end()
+    })
 
 // Fetch from each checked address in turn until one connects. A pinned fetch
 // has no fallback of its own, so a host with one dead A record would
@@ -243,23 +319,13 @@ const pinnedUrl = (url: URL, address: string): string => {
 const fetchPinned = async (
   url: URL,
   candidates: string[],
-  fetchImpl: typeof fetch,
+  pinnedFetch: PinnedFetch,
   signal: AbortSignal
 ): Promise<Response> => {
   let lastError: unknown = new Error('image proxy has no address to try')
   for (const address of candidates) {
     try {
-      // redirect: 'error' — a redirect could bounce to a host neither check
-      // ever saw, so it is refused instead of followed. Verified on Bun
-      // 1.4.2, 1.4.4 and 1.4.5 (the Dockerfile and CI pin): fetch verifies the
-      // certificate against tls.serverName, not the IP, and sends the host
-      // override. Re-check both when bumping Bun; the tests fake fetch.
-      return await fetchImpl(pinnedUrl(url, address), {
-        headers: { host: url.host },
-        redirect: 'error',
-        signal,
-        tls: { serverName: url.hostname },
-      })
+      return await pinnedFetch(url, address, signal)
     } catch (error) {
       if (signal.aborted) {
         throw error
@@ -272,7 +338,7 @@ const fetchPinned = async (
 
 export const createImageProxy = (
   store: ImageProxyStore,
-  fetchImpl: typeof fetch = fetch,
+  pinnedFetch: PinnedFetch = createPinnedFetch(),
   resolve: ResolveHost = resolveHost,
   timeoutMs: number = FETCH_TIMEOUT_MS
 ): ImageProxy => {
@@ -293,7 +359,7 @@ export const createImageProxy = (
         logger.warn('image proxy upstream has no public address')
         return upstreamError()
       }
-      upstream = await fetchPinned(url, candidates, fetchImpl, signal)
+      upstream = await fetchPinned(url, candidates, pinnedFetch, signal)
     } catch {
       // Log carries no URL: the target embeds sender infrastructure and the
       // occasional tracking id (REVIEW.md: no request bodies/PII in logs).
@@ -307,6 +373,8 @@ export const createImageProxy = (
     const length = Number(upstream.headers.get('content-length') ?? '0')
     if (!(upstream.ok && isRasterImageType(type)) || length > MAX_IMAGE_BYTES) {
       logger.warn({ status: upstream.status }, 'image proxy upstream not a usable image')
+      // Releases the upstream connection now rather than at the deadline.
+      upstream.body?.cancel().catch(() => undefined)
       return upstreamError()
     }
     const headers = new Headers({
@@ -318,7 +386,7 @@ export const createImageProxy = (
       'content-type': type,
       'x-content-type-options': 'nosniff',
     })
-    // No content-length forwarded: fetch transparently decompresses a
+    // No content-length forwarded: the pinned fetch decompresses a
     // gzip/brotli-encoded upstream, so the header would describe the encoded
     // bytes and make browsers truncate the image. Chunked streaming is fine.
     // Streamed through, never buffered.

@@ -6,6 +6,7 @@ import {
   createImageProxyStore,
   isProxyableImageUrl,
   isPublicAddress,
+  type PinnedFetch,
   type ResolveHost,
 } from './image-proxy.ts'
 
@@ -80,8 +81,10 @@ describe('byteLimit', () => {
   })
 })
 
-const upstreamOk = (body: string, headers: Record<string, string>): typeof fetch =>
-  (() => Promise.resolve(new Response(body, { headers }))) as unknown as typeof fetch
+const upstreamOk =
+  (body: string, headers: Record<string, string>): PinnedFetch =>
+  () =>
+    Promise.resolve(new Response(body, { headers }))
 
 // 192.0.2.0/24 and 2001:db8::/32 are documentation ranges: not in the
 // non-public list, and provably not anyone's real host.
@@ -198,97 +201,82 @@ describe('createImageProxy', () => {
   test('502s when the upstream fetch rejects', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
-    const failing = (() => Promise.reject(new Error('boom'))) as unknown as typeof fetch
+    const failing: PinnedFetch = () => Promise.reject(new Error('boom'))
     const proxy = createImageProxy(store, failing, publicHost)
     const res = await proxy(token)
     expect(res.status).toBe(502)
   })
 
-  test('connects to the resolved address while presenting the original hostname', async () => {
+  test('connects to the resolved address and hands the fetch the original URL', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/img/qr.png?v=2')
-    const calls: Array<{ init: RequestInit & { tls?: { serverName?: string } }; url: string }> = []
-    const recording = ((url: string, init: RequestInit) => {
-      calls.push({ init, url })
+    const calls: Array<{ address: string; signal: AbortSignal; url: string }> = []
+    const recording: PinnedFetch = (url, address, signal) => {
+      calls.push({ address, signal, url: url.toString() })
       return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
+    }
     const proxy = createImageProxy(store, recording, publicHost)
     const res = await proxy(token)
     expect(res.status).toBe(200)
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.url).toBe('https://192.0.2.10/img/qr.png?v=2')
-    expect(new Headers(calls[0]?.init.headers).get('host')).toBe('cdn.example.com')
-    expect(calls[0]?.init.tls?.serverName).toBe('cdn.example.com')
-    expect(calls[0]?.init.redirect).toBe('error')
-    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal)
-  })
-
-  test('brackets a pinned IPv6 address in the URL', async () => {
-    const store = createImageProxyStore()
-    const token = store.mint('https://cdn.example.com/qr.png')
-    const urls: string[] = []
-    const recording = ((url: string) => {
-      urls.push(url)
-      return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
-    const proxy = createImageProxy(store, recording, resolvesTo('2001:db8::1'))
-    await proxy(token)
-    expect(urls).toEqual(['https://[2001:db8::1]/qr.png'])
+    expect(calls[0]?.address).toBe('192.0.2.10')
+    expect(calls[0]?.url).toBe('https://cdn.example.com/img/qr.png?v=2')
+    expect(calls[0]?.signal).toBeInstanceOf(AbortSignal)
   })
 
   test('pins a dual-stack host to its IPv4 address whatever the resolver order', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
-    const urls: string[] = []
-    const recording = ((url: string) => {
-      urls.push(url)
+    const addresses: string[] = []
+    const recording: PinnedFetch = (_url, address) => {
+      addresses.push(address)
       return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
+    }
     const proxy = createImageProxy(store, recording, resolvesTo('2001:db8::1', '192.0.2.10'))
     await proxy(token)
-    expect(urls).toEqual(['https://192.0.2.10/qr.png'])
+    expect(addresses).toEqual(['192.0.2.10'])
   })
 
   test('falls back to the next checked address when one does not connect', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
-    const urls: string[] = []
-    const firstDown = ((url: string) => {
-      urls.push(url)
-      if (url.startsWith('https://192.0.2.10/')) {
+    const addresses: string[] = []
+    const firstDown: PinnedFetch = (_url, address) => {
+      addresses.push(address)
+      if (address === '192.0.2.10') {
         return Promise.reject(new Error('ECONNREFUSED'))
       }
       return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
+    }
     const proxy = createImageProxy(store, firstDown, resolvesTo('2001:db8::1', '192.0.2.10', '192.0.2.11'))
     const res = await proxy(token)
     expect(res.status).toBe(200)
     // IPv4 first, in resolver order; the IPv6 address is never needed.
-    expect(urls).toEqual(['https://192.0.2.10/qr.png', 'https://192.0.2.11/qr.png'])
+    expect(addresses).toEqual(['192.0.2.10', '192.0.2.11'])
   })
 
   test('502s when no checked address connects', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
-    const urls: string[] = []
-    const allDown = ((url: string) => {
-      urls.push(url)
+    const addresses: string[] = []
+    const allDown: PinnedFetch = (_url, address) => {
+      addresses.push(address)
       return Promise.reject(new Error('ECONNREFUSED'))
-    }) as unknown as typeof fetch
+    }
     const proxy = createImageProxy(store, allDown, resolvesTo('192.0.2.10', '2001:db8::1'))
     const res = await proxy(token)
     expect(res.status).toBe(502)
-    expect(urls).toEqual(['https://192.0.2.10/qr.png', 'https://[2001:db8::1]/qr.png'])
+    expect(addresses).toEqual(['192.0.2.10', '2001:db8::1'])
   })
 
   test('502s without fetching when the hostname resolves to a private address — DNS rebinding', async () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
     let fetched = false
-    const spy = (() => {
+    const spy: PinnedFetch = () => {
       fetched = true
       return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
+    }
     for (const resolve of [resolvesTo('127.0.0.1'), resolvesTo('192.0.2.10', '10.0.0.5'), resolvesTo()]) {
       const res = await createImageProxy(store, spy, resolve)(token)
       expect(res.status).toBe(502)
@@ -309,10 +297,10 @@ describe('createImageProxy', () => {
     const store = createImageProxyStore()
     const token = store.mint('https://cdn.example.com/qr.png')
     let fetched = false
-    const spy = (() => {
+    const spy: PinnedFetch = () => {
       fetched = true
       return Promise.resolve(new Response('PNG', { headers: { 'content-type': 'image/png' } }))
-    }) as unknown as typeof fetch
+    }
     const res = await createImageProxy(store, spy, resolvesTo('cdn.example.com'))(token)
     expect(res.status).toBe(502)
     expect(fetched).toBe(false)
