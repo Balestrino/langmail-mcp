@@ -22,17 +22,35 @@ import { logger } from '../logger/index.ts'
 import { createMcpHandler, createMcpServerFactory, type McpHandlerConfig, type ServerContext } from '../mcp/handler.ts'
 import { makeBookingAvailability } from '../tools/booking-common.ts'
 import { checkStalwartCredentials } from './check-credentials.ts'
-import { basicAuthorization, defaultPublicUrl, parseSelfHostedConfig } from './config.ts'
+import { basicAuthorization, defaultPublicUrl, type ParseResult, parseSelfHostedConfig } from './config.ts'
 import { type Listener, listen } from './listen.ts'
+import { postQuantumWarning } from './post-quantum.ts'
 import { createSelfHostedRoutes } from './routes.ts'
 import { cannotListen, internalError, type StartOptions, type StartResult } from './start.ts'
 import { startUnconfigured } from './unconfigured.ts'
+
+// The start's warnings about how the app password travels, through logger,
+// which the entrypoint points at stderr: over stdio, stdout is the protocol.
+const warnAboutTls = (opts: StartOptions, parsed: ParseResult): void => {
+  const noPostQuantum = postQuantumWarning(opts.versions ?? process.versions)
+  if (noPostQuantum) {
+    logger.warn({ outcome: 'no_post_quantum_tls' }, noPostQuantum)
+  }
+  const config = parsed.ok && 'config' in parsed ? parsed.config : undefined
+  if (config?.cleartext) {
+    logger.warn(
+      { jmapUpstream: config.stalwartUrl, outcome: 'cleartext_stalwart' },
+      `STALWART_URL ${config.stalwartUrl} is http:// on a host other than loopback, allowed by STALWART_ALLOW_INSECURE_HTTP (--allow-insecure-http): the app password goes over the network in cleartext. Use https:// to encrypt it.`
+    )
+  }
+}
 
 export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> => {
   const parsed = parseSelfHostedConfig(opts.argv, opts.env)
   if (!parsed.ok) {
     return parsed
   }
+  warnAboutTls(opts, parsed)
   if ('unconfigured' in parsed) {
     return startUnconfigured(parsed.unconfigured, opts)
   }

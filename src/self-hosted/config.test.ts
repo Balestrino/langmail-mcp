@@ -291,6 +291,66 @@ describe('STALWART_URL on a reserved example domain', () => {
   })
 })
 
+describe('http:// STALWART_URL', () => {
+  const cleartextOf = (r: ReturnType<typeof parseSelfHostedConfig>): unknown => {
+    assert.ok(r.ok && 'config' in r, r.ok ? 'started without an account' : r.message)
+    return r.config.cleartext
+  }
+
+  test('on a host other than loopback stops the start, naming the opt-in', () => {
+    for (const url of ['http://mail.localhost.dev', 'http://192.168.1.10:8080', 'http://[2001:db8::1]/']) {
+      const r = parseSelfHostedConfig([], { ...STALWART, STALWART_URL: url })
+      assert.equal(r.ok, false, url)
+      const message = r.ok ? '' : r.message
+      assert.ok(message.includes('in cleartext'), message)
+      assert.ok(message.includes('STALWART_ALLOW_INSECURE_HTTP=1 (--allow-insecure-http)'), message)
+    }
+  })
+
+  test('starts in cleartext with the opt-in, from the flag or the variable', () => {
+    const env = { ...STALWART, STALWART_URL: 'http://192.168.1.10' }
+    assert.equal(cleartextOf(parseSelfHostedConfig(['--allow-insecure-http'], env)), true)
+    for (const value of ['1', 'true', 'TRUE']) {
+      assert.equal(cleartextOf(parseSelfHostedConfig([], { ...env, STALWART_ALLOW_INSECURE_HTTP: value })), true, value)
+    }
+    for (const value of ['0', 'false', '']) {
+      assert.equal(parseSelfHostedConfig([], { ...env, STALWART_ALLOW_INSECURE_HTTP: value }).ok, false, value)
+    }
+  })
+
+  test('a variable value that is neither on nor off is an invalid setting', () => {
+    const r = parseSelfHostedConfig([], { ...STALWART, STALWART_ALLOW_INSECURE_HTTP: 'yes please' })
+    assert.equal(r.ok, false)
+    assert.ok((r.ok ? '' : r.message).includes('STALWART_ALLOW_INSECURE_HTTP: "yes please" is neither on nor off'))
+  })
+
+  test('on loopback, and every https:// URL, start as before, with or without the opt-in', () => {
+    for (const url of [
+      'http://localhost:8080',
+      'http://LOCALHOST',
+      'http://127.0.0.1:8080',
+      'http://127.1.2.3',
+      'http://[::1]:8080',
+      'https://192.168.1.10',
+      'https://mail.localhost',
+    ]) {
+      assert.equal(cleartextOf(parseSelfHostedConfig([], { ...STALWART, STALWART_URL: url })), undefined, url)
+      assert.equal(
+        cleartextOf(parseSelfHostedConfig(['--allow-insecure-http'], { ...STALWART, STALWART_URL: url })),
+        undefined,
+        url
+      )
+    }
+  })
+
+  test('on an example domain starts without an account, since nothing is sent', () => {
+    const r = parseSelfHostedConfig([], { ...STALWART, STALWART_URL: 'http://mail.example.com' })
+    assert.ok(r.ok && 'unconfigured' in r)
+    const invalid = parseSelfHostedConfig(['--port', 'x'], { ...STALWART, STALWART_URL: 'http://mail.example.com' })
+    assert.ok(!(invalid.ok || invalid.message.includes('cleartext')), invalid.ok ? '' : invalid.message)
+  })
+})
+
 describe('--help', () => {
   test('lists every setting with its environment variable, and needs none of them', () => {
     for (const flag of ['--help', '-h']) {
@@ -301,6 +361,7 @@ describe('--help', () => {
       'STALWART_URL (--stalwart-url)',
       'STALWART_USERNAME (--username)',
       'STALWART_PASSWORD:',
+      'STALWART_ALLOW_INSECURE_HTTP (--allow-insecure-http)',
       'STALWART_EMAIL (--email)',
       'MCP_ACCESS (--access)',
       'MCP_TRANSPORT (--transport)',

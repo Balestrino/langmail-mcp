@@ -13,6 +13,7 @@ import { after, afterEach, before, describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { allows, TOOL_ACCESS, type ToolName } from '../access/levels.ts'
+import { logger } from '../logger/index.ts'
 import { buildInstructions } from '../mcp/instructions.ts'
 import {
   FAKE_TASK_TITLE,
@@ -292,6 +293,56 @@ describe('self-hosted over http', () => {
 })
 
 describe('self-hosted startup checks', () => {
+  test('warns through the logger about a runtime without ML-KEM and an allowed cleartext URL, and writes nothing to stdout', async () => {
+    const warnings: string[] = []
+    const warn = logger.warn
+    logger.warn = ((_fields: unknown, message: string) => {
+      warnings.push(message)
+    }) as typeof logger.warn
+    const stdout = new PassThrough()
+    let written = ''
+    stdout.on('data', (chunk: Buffer) => {
+      written += chunk.toString('utf8')
+    })
+    try {
+      // 0.0.0.0 is not loopback, and port 1 refuses at once: the warnings
+      // come before the credential check, which then stops the start.
+      const result = await startSelfHosted({
+        argv: ['--allow-insecure-http'],
+        env: env({ STALWART_URL: 'http://0.0.0.0:1' }),
+        stdin: new PassThrough(),
+        stdout,
+        versions: { openssl: '3.0.16' },
+      })
+      assert.equal(result.ok, false)
+    } finally {
+      logger.warn = warn
+    }
+    assert.equal(warnings.length, 2, warnings.join('\n'))
+    assert.ok(warnings[0]?.includes('OpenSSL 3.0.16'), warnings[0])
+    assert.ok(warnings[1]?.includes('in cleartext'), warnings[1])
+    assert.equal(written, '')
+  })
+
+  test('a runtime with ML-KEM and an https or loopback URL start without a warning', async () => {
+    const warnings: string[] = []
+    const warn = logger.warn
+    logger.warn = ((_fields: unknown, message: string) => {
+      warnings.push(message)
+    }) as typeof logger.warn
+    try {
+      const result = await startSelfHosted({
+        argv: [],
+        env: env({ STALWART_PASSWORD: 'wrong' }),
+        versions: { openssl: '3.5.0' },
+      })
+      assert.equal(result.ok, false)
+    } finally {
+      logger.warn = warn
+    }
+    assert.deepEqual(warnings, [])
+  })
+
   test('wrong credentials stop the start, naming the URL and username Stalwart rejected', async () => {
     const result = await startSelfHosted({ argv: [], env: env({ STALWART_PASSWORD: 'wrong' }) })
     assert.equal(result.ok, false)

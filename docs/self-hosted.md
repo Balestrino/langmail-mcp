@@ -17,8 +17,12 @@ The decisions and the options rejected are on
 
 ### From the package
 
-The `langmail-mcp` npm package runs the self-hosted server under Node 22.12
-or later (not 23, which a dependency leaves out) or Bun. Its bin is `langmail-mcp`, and `langmail-mcp --help`
+The `langmail-mcp` npm package runs the self-hosted server under Node 22.20
+or later, or 24.5 or later (not 23, which a dependency leaves out), or Bun
+1.4.1 or later: the first versions whose TLS offers post-quantum key exchange
+(`X25519MLKEM768`). On a runtime without it, which includes a Node built
+against a system OpenSSL older than 3.5, the server writes a warning to stderr
+at startup. Its bin is `langmail-mcp`, and `langmail-mcp --help`
 lists every setting with its variable.
 
 ```sh
@@ -108,6 +112,7 @@ list.
 | `STALWART_URL` | `--stalwart-url` | required for tool calls | Stalwart's base URL; JMAP and CalDAV are reached under it |
 | `STALWART_USERNAME` | `--username` | required for tool calls | The account name to sign in with |
 | `STALWART_PASSWORD` | none | required for tool calls | An app password for that account |
+| `STALWART_ALLOW_INSECURE_HTTP` | `--allow-insecure-http` | off | `1` or `true` allows an `http://` `STALWART_URL` on a host other than loopback ([Cleartext Stalwart](#cleartext-stalwart)) |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Access levels](#access-levels)) |
 | `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
@@ -133,6 +138,15 @@ in each link is its credential, as on the hosted server.
 An invalid `MCP_LINKS`, an `MCP_SHARED_DIR` that is not an existing writable
 directory, or `MCP_CLIENT_SHARED_DIR` without `MCP_SHARED_DIR` stops the
 start with exit code 2, naming the setting, also when no account is set.
+
+### Cleartext Stalwart
+
+Every request to Stalwart carries the app password in a Basic header, so an
+`http://` `STALWART_URL` on a host other than loopback (`localhost`,
+`127.0.0.0/8`, `::1`) stops the start with a message naming
+`STALWART_ALLOW_INSECURE_HTTP`. With it set, the server starts and warns on
+stderr on every start. `http://` on loopback and every `https://` URL start
+without a warning.
 
 ### Files without links
 
@@ -213,6 +227,8 @@ The decisions and the options rejected are on
   exception is a start with none of the three account settings, or with
   `STALWART_URL` on a reserved example domain
   ([Starting without an account](#starting-without-an-account)).
+  An `http://` `STALWART_URL` on a host other than loopback is one
+  ([Cleartext Stalwart](#cleartext-stalwart)).
 - The server asks Stalwart for the JMAP session once. Rejected credentials
   stop the start with the URL and username Stalwart rejected. So does a
   session whose API, download or upload URL is on another origin than

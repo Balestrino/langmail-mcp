@@ -20,6 +20,9 @@ export interface StartOptions {
   // The stdio transport's streams; process stdin/stdout when left out.
   stdin?: Readable
   stdout?: Writable
+  // The runtime's versions, for the post-quantum check (post-quantum.ts);
+  // process.versions when left out.
+  versions?: { bun?: string; openssl?: string }
 }
 
 export interface Started {

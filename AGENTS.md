@@ -81,7 +81,7 @@ base) that runs the TypeScript from source. `src/index.ts` may use Bun APIs
 (`Bun.serve`).
 
 The **self-hosted server** also ships as the `langmail-mcp` npm package, which
-runs under Node (`engines`: 22.12 or later, not 23) and Bun: `npx
+runs under Node (`engines`: 22.20 or later, or 24.5 or later, not 23) and Bun: `npx
 langmail-mcp`, or `bunx --bun langmail-mcp`. Code it reaches calls no Bun API
 at runtime:
 

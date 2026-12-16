@@ -55,8 +55,11 @@
 
 <a href="https://glama.ai/mcp/servers/langmail/langmail-mcp"><img width="380" height="200" src="https://glama.ai/mcp/servers/langmail/langmail-mcp/badge" alt="langmail-mcp MCP server on Glama"></a>
 
-You need Node 22.12 or later (not 23) or Bun, a Stalwart account and an app
-password for it. The buttons fill in example values: replace them with your
+You need Node 22.20 or later, or 24.5 or later (not 23), or Bun 1.4.1 or later,
+a Stalwart account and an app password for it. Those runtimes encrypt the
+connection to Stalwart with post-quantum key exchange (`X25519MLKEM768`); on an
+older one, or a Node built against OpenSSL older than 3.5, the server warns at
+startup. The buttons fill in example values: replace them with your
 server, username and app password after installing.
 
 <details>
@@ -163,6 +166,7 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `STALWART_URL` | `--stalwart-url` | For tool calls | | Stalwart's base URL; JMAP and CalDAV are reached under it |
 | `STALWART_USERNAME` | `--username` | For tool calls | | The account name to sign in with |
 | `STALWART_PASSWORD` | none | For tool calls | | An app password for that account |
+| `STALWART_ALLOW_INSECURE_HTTP` | `--allow-insecure-http` | No | off | `1` or `true` allows an `http://` `STALWART_URL` on a host other than loopback, which sends your app password in cleartext. Without it the server refuses to start; with it, it warns on every start |
 | `STALWART_EMAIL` | `--email` | No | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | No | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Security and permissions](#security-and-permissions)) |
 | `MCP_TRANSPORT` | `--transport` | No | `stdio` | `stdio` or `http` (Streamable HTTP) |

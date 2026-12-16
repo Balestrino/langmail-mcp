@@ -16,7 +16,7 @@ import { bundleForNode } from './build-package.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const TEST_FILES = [
-  ...['config.test.ts', 'listen.test.ts', 'self-hosted.test.ts'].map((name) =>
+  ...['config.test.ts', 'listen.test.ts', 'post-quantum.test.ts', 'self-hosted.test.ts'].map((name) =>
     path.join(ROOT, 'src/self-hosted', name)
   ),
   path.join(ROOT, 'src/files/extract.test.ts'),

@@ -20,6 +20,9 @@ export interface SelfHostedConfig {
   access: AccessLevel
   // Bearer every /mcp request must carry; http only.
   authToken?: string
+  // STALWART_URL is http:// on a host other than loopback, and the operator
+  // allowed it: the app password goes out in cleartext (main.ts warns).
+  cleartext?: true
   // The address mail is sent as, when the login is not an email address and
   // the account has several sending identities (tools/draft-common.ts).
   email?: string
@@ -105,6 +108,11 @@ const STALWART_PASSWORD: Setting = {
   secret: true,
   what: 'an app password for that account (environment only, so it stays out of the process list)',
 }
+const STALWART_ALLOW_INSECURE_HTTP: Setting = {
+  env: 'STALWART_ALLOW_INSECURE_HTTP',
+  flag: '--allow-insecure-http',
+  what: 'set to 1 or true (or give the flag) to allow an http:// STALWART_URL on a host other than loopback, which sends your app password in cleartext; without it the server refuses to start, and with it, it warns on every start',
+}
 const MCP_AUTH_TOKEN: Setting = {
   env: 'MCP_AUTH_TOKEN',
   secret: true,
@@ -116,7 +124,8 @@ const describe = (s: Setting): string => `  ${s.env}${s.flag ? ` (${s.flag})` : 
 const LINKS_VALUES = ['on', 'off', 'auto'] as const
 
 const USAGE = [
-  'Usage: langmail-mcp [--transport stdio|http] [--stalwart-url URL] [--username NAME] [--email ADDRESS]',
+  'Usage: langmail-mcp [--transport stdio|http] [--stalwart-url URL] [--allow-insecure-http] [--username NAME]',
+  '         [--email ADDRESS]',
   `         [--access ${ACCESS_LEVELS.join('|')}] [--host HOST] [--port PORT] [--public-url URL]`,
   `         [--links ${LINKS_VALUES.join('|')}] [--shared-dir DIR] [--client-shared-dir DIR]`,
   'Secrets come from the environment only: STALWART_PASSWORD, and MCP_AUTH_TOKEN for http.',
@@ -130,6 +139,7 @@ const HELP_SETTINGS: Setting[] = [
   STALWART_URL,
   STALWART_USERNAME,
   STALWART_PASSWORD,
+  STALWART_ALLOW_INSECURE_HTTP,
   {
     env: 'STALWART_EMAIL',
     flag: '--email',
@@ -221,6 +231,7 @@ const readFlags = (argv: string[]): { flags: Flags } | { message: string } => {
       args: argv,
       options: {
         access: { type: 'string' },
+        'allow-insecure-http': { type: 'boolean' },
         help: { short: 'h', type: 'boolean' },
         'client-shared-dir': { type: 'string' },
         host: { type: 'string' },
@@ -247,6 +258,8 @@ const pick = (flag: boolean | string | undefined, variable: string | undefined):
 
 interface Raw {
   access: string
+  // true, false, or the variable's value when it is neither on nor off.
+  allowInsecureHttp: boolean | string
   authToken?: string
   clientSharedDir?: string
   email?: string
@@ -261,8 +274,23 @@ interface Raw {
   username?: string
 }
 
+const ON_VALUES = ['1', 'true']
+const OFF_VALUES = ['0', 'false']
+
+const readSwitch = (flag: boolean | string | undefined, variable: string | undefined): boolean | string => {
+  if (flag === true) {
+    return true
+  }
+  const value = nonEmpty(variable)?.toLowerCase()
+  if (value === undefined || OFF_VALUES.includes(value)) {
+    return false
+  }
+  return ON_VALUES.includes(value) ? true : (nonEmpty(variable) ?? '')
+}
+
 const readRaw = (flags: Flags, env: Record<string, string | undefined>): Raw => ({
   access: pick(flags.access, env.MCP_ACCESS) ?? DEFAULT_ACCESS,
+  allowInsecureHttp: readSwitch(flags['allow-insecure-http'], env.STALWART_ALLOW_INSECURE_HTTP),
   authToken: nonEmpty(env.MCP_AUTH_TOKEN),
   clientSharedDir: pick(flags['client-shared-dir'], env.MCP_CLIENT_SHARED_DIR),
   email: pick(flags.email, env.STALWART_EMAIL),
@@ -296,6 +324,11 @@ const invalidSettings = (raw: Raw): string[] => {
   }
   if (raw.stalwartUrl && !isHttpUrl(raw.stalwartUrl)) {
     problems.push(`  STALWART_URL (--stalwart-url): "${raw.stalwartUrl}" is not an http(s) URL`)
+  }
+  if (typeof raw.allowInsecureHttp === 'string') {
+    problems.push(
+      `  STALWART_ALLOW_INSECURE_HTTP: "${raw.allowInsecureHttp}" is neither on nor off; use 1 or true to allow, 0 or false not to`
+    )
   }
   if (raw.portRaw !== undefined && parsePort(raw.portRaw) === undefined) {
     problems.push(`  MCP_PORT (--port): "${raw.portRaw}" is not a port number (0–65535)`)
@@ -391,6 +424,16 @@ export const exampleHost = (url: string): string | undefined => {
   return reserved ? host : undefined
 }
 
+// http:// to a host other than loopback: the Basic header with the app
+// password would cross the network in cleartext.
+export const isCleartextUrl = (url: string): boolean => {
+  if (!isHttpUrl(url)) {
+    return false
+  }
+  const { hostname, protocol } = new URL(url)
+  return protocol === 'http:' && !isLoopbackHost(hostname.replace(TRAILING_DOT_RE, ''))
+}
+
 const whyUnconfigured = (raw: Raw): UnconfiguredWhy | undefined => {
   if (hasNoAccount(raw)) {
     return { why: 'no-account' }
@@ -438,6 +481,15 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
   if (why && problems.length === 0 && canServe(raw) && isAccessLevel(raw.access)) {
     return { ok: true, unconfigured: unconfigured(raw, raw.access, why) }
   }
+  // Checked only for an account: an example URL starts without one and is
+  // never contacted.
+  const cleartext =
+    raw.stalwartUrl !== undefined && isCleartextUrl(raw.stalwartUrl) && exampleHost(raw.stalwartUrl) === undefined
+  if (cleartext && raw.allowInsecureHttp === false) {
+    problems.push(
+      `  STALWART_URL (--stalwart-url): "${raw.stalwartUrl}" would send your app password in cleartext; use https://, or set STALWART_ALLOW_INSECURE_HTTP=1 (--allow-insecure-http) to send it anyway`
+    )
+  }
   const sections = [
     ...(missing.length > 0 ? [`Missing settings:\n${missing.map(describe).join('\n')}`] : []),
     ...(problems.length > 0 ? [`Invalid settings:\n${problems.join('\n')}`] : []),
@@ -458,6 +510,7 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
     config: {
       access,
       ...(raw.authToken ? { authToken: raw.authToken } : {}),
+      ...(cleartext ? { cleartext: true as const } : {}),
       ...(raw.email ? { email: raw.email } : {}),
       host: raw.host,
       ...outputSettings(raw),

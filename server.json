@@ -42,6 +42,14 @@
           "isSecret": true
         },
         {
+          "name": "STALWART_ALLOW_INSECURE_HTTP",
+          "description": "Set to true to allow an http:// STALWART_URL on a host other than loopback, which sends your app password in cleartext; without it the server refuses to start",
+          "format": "boolean",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "STALWART_EMAIL",
           "description": "The address to send mail as; default: the login Stalwart reports. Needed when the login is not an email address and the account has several sending identities",
           "format": "string",

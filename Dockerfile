@@ -5,7 +5,8 @@ FROM oven/bun:1.4.5-slim
 ARG DO_NOT_TRACK=1
 ENV DO_NOT_TRACK=$DO_NOT_TRACK
 
-# openssl + ca-certificates for TLS to outbound HTTP (Stalwart) at runtime
+# ca-certificates for TLS to Stalwart. Bun brings its own TLS (BoringSSL); the
+# openssl package is only the command-line tool.
 RUN apt-get update -y && apt-get install -y openssl ca-certificates
 
 WORKDIR /app

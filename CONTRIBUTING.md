@@ -6,7 +6,7 @@ to pass and how releases happen. How the code is organized is in
 
 ## Setup
 
-You need [Bun](https://bun.sh), Node 22.12 or later for the package checks,
+You need [Bun](https://bun.sh), Node 22.20 or later, or 24.5 or later, for the package checks,
 and [gitleaks](https://github.com/gitleaks/gitleaks), which the pre-commit
 hook runs (`brew install gitleaks`).
 
