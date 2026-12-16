@@ -401,6 +401,10 @@ export const fetchTasks = async (cfg: CalDavConfig, p: FetchTasksParams): Promis
         { 'comp-filter': { _attributes: { name: 'VCALENDAR' }, 'comp-filter': { _attributes: { name: 'VTODO' } } } },
       ],
       headers: authHeaders(cfg, p.token),
+      // As in fetchEvents: tsdav's default filter drops hrefs without `.ics`,
+      // which Stalwart leaves off the objects it names itself. The VTODO
+      // filter above means every href it returns is a task.
+      urlFilter: (url) => url.length > 0,
     })
   } catch (err) {
     if (isEmptyCollectionError(err)) {
