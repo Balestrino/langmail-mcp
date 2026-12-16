@@ -1,3 +1,9 @@
+# [1.3.0](https://github.com/langmail/langmail-mcp/compare/v1.2.0...v1.3.0) (2026-12-16)
+
+### Features
+
+* **booking:** agents change booking pages and the weekly hours behind them ([#208](https://github.com/langmail/langmail-mcp/issues/208)) ([6f5d764](https://github.com/langmail/langmail-mcp/commit/6f5d764e1f14258b1c569c8c06600bca88d8f4d4)), closes [#188](https://github.com/langmail/langmail-mcp/issues/188)
+
 # [1.2.0](https://github.com/langmail/langmail-mcp/compare/v1.1.0...v1.2.0) (2026-12-15)
 
 ### Features
