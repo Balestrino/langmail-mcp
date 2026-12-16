@@ -41,22 +41,10 @@ describe('routes', () => {
     expect(await res.text()).toBe('ok\n')
   })
 
-  test('GET /.well-known/oauth-authorization-server advertises Better Auth endpoints', async () => {
+  test('GET /.well-known/oauth-authorization-server is not ours to answer', async () => {
     const r = makeRoutes()
     const res = await r.fetch(new Request(`${PUBLIC}/.well-known/oauth-authorization-server`))
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as Record<string, unknown>
-    // Issuer stays us (the facade the SDK reads); every OAuth leg points at Better Auth.
-    expect(body.issuer).toBe(PUBLIC)
-    expect(body.resource).toBe(PUBLIC)
-    expect(body.authorization_endpoint).toBe(`${AUTH}/oauth2/authorize`)
-    expect(body.token_endpoint).toBe(`${AUTH}/oauth2/token`)
-    expect(body.userinfo_endpoint).toBe(`${AUTH}/oauth2/userinfo`)
-    // DCR is Better Auth's now — no proxy on us.
-    expect(body.registration_endpoint).toBe(`${AUTH}/oauth2/register`)
-    expect(body.code_challenge_methods_supported).toContain('S256')
-    // `email` must be requestable — Stalwart's mapping + our principal need it.
-    expect(body.scopes_supported).toContain('email')
+    expect(res.status).toBe(404)
   })
 
   test('GET /.well-known/oauth-protected-resource is valid PRM (RFC 9728)', async () => {
@@ -65,7 +53,8 @@ describe('routes', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as Record<string, unknown>
     expect(body.resource).toBe(PUBLIC)
-    expect(body.authorization_servers).toEqual([PUBLIC])
+    // Better Auth is the authorization server: its issuer, not ours.
+    expect(body.authorization_servers).toEqual([AUTH])
     expect(body.bearer_methods_supported).toEqual(['header'])
     // offline_access makes a spec-following client ask for a refresh token.
     expect(body.scopes_supported).toEqual(['openid', 'email', 'offline_access'])

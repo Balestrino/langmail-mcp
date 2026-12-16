@@ -26,8 +26,8 @@ export interface HandlerConfig {
   // Absent → the route 404s.
   attachmentUpload?: AttachmentUpload
   // Better Auth OIDC issuer, e.g. https://auth.langmail.me/api/auth. The MCP
-  // server advertises Better Auth's oauth2 endpoints (derived from this) as
-  // its authorization server and validates every bearer at its userinfo.
+  // server names it as its authorization server and validates every bearer
+  // at its userinfo endpoint (derived from this).
   authIssuer: string
   cache?: TokenCache
   // Serves a calendar share's feed (GET /calendar-feeds/<secret>.ics). No
@@ -162,47 +162,16 @@ export const createRoutes = (cfg: HandlerConfig): Routes => {
       return readyzResponse(await readiness(), { observability: observability() })
     }
 
-    if (url.pathname === '/.well-known/oauth-authorization-server') {
-      // We advertise ourselves as the AS (issuer = our public URL) so the
-      // MCP SDK fetches THIS document at the conventional well-known path,
-      // instead of trying to derive Better Auth's metadata location from its
-      // `/api/auth` issuer — the RFC 8414 path-insertion forms
-      // (`/.well-known/oauth-authorization-server/api/auth`) 404 on Better
-      // Auth, which only serves OIDC discovery at
-      // `/api/auth/.well-known/openid-configuration`. This facade sidesteps
-      // that discovery fragility. The PRM below points clients here; per RFC
-      // 8414 §3.3 the SDK validates `issuer` matches the metadata URL.
-      //
-      // Authorize/token/userinfo/register all point at Better Auth — the RFC
-      // doesn't require endpoints to live on the issuer's host, and Better
-      // Auth's access tokens stay opaque, so the issuer mismatch doesn't
-      // surface client-side. `email` is advertised as a standard, requestable
-      // scope; note the mailbox-address `email` claim that Stalwart's JMAP
-      // mapping and our principal read consume is asserted by Better Auth's
-      // getAdditionalUserInfoClaim regardless of whether `email` was granted.
-      const oauth2 = `${cfg.authIssuer}/oauth2`
-      return json({
-        authorization_endpoint: `${oauth2}/authorize`,
-        code_challenge_methods_supported: ['S256'],
-        grant_types_supported: ['authorization_code', 'refresh_token'],
-        issuer: cfg.publicUrl,
-        registration_endpoint: `${oauth2}/register`,
-        resource: cfg.publicUrl,
-        response_types_supported: ['code'],
-        scopes_supported: MCP_SCOPES,
-        token_endpoint: `${oauth2}/token`,
-        token_endpoint_auth_methods_supported: ['none'],
-        userinfo_endpoint: `${oauth2}/userinfo`,
-      })
-    }
-
     if (url.pathname === '/.well-known/oauth-protected-resource') {
       // RFC 9728 — lets MCP clients discover the AS from this RS's URL
       // alone, which is what the `WWW-Authenticate: resource_metadata=...`
-      // header points them at on a 401. Point at our own AS facade above
-      // (not Better Auth directly) to avoid the discovery fragility noted there.
+      // header points them at on a 401. The AS is Better Auth itself: clients
+      // read its RFC 8414 metadata at the path-insertion URL
+      // (`/.well-known/oauth-authorization-server/api/auth` on its host) and
+      // check that its `issuer` equals the `iss` of the authorization
+      // response (RFC 9207), so no other server may name itself the issuer.
       return json({
-        authorization_servers: [cfg.publicUrl],
+        authorization_servers: [cfg.authIssuer],
         bearer_methods_supported: ['header'],
         resource: cfg.publicUrl,
         scopes_supported: MCP_SCOPES,
