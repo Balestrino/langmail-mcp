@@ -1,3 +1,9 @@
+# [2.1.0](https://github.com/langmail/langmail-mcp/compare/v2.0.0...v2.1.0) (2026-12-16)
+
+### Features
+
+* **booking:** agents set where a booked meeting happens and what the page asks ([#218](https://github.com/langmail/langmail-mcp/issues/218)) ([6ffccba](https://github.com/langmail/langmail-mcp/commit/6ffccbaa565ca164e5e30b1411c6a7735e541877)), closes [#189](https://github.com/langmail/langmail-mcp/issues/189)
+
 # [2.0.0](https://github.com/langmail/langmail-mcp/compare/v1.5.0...v2.0.0) (2026-12-16)
 
 ### Features
