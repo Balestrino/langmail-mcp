@@ -1,3 +1,14 @@
+# [1.4.0](https://github.com/langmail/langmail-mcp/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+### Bug Fixes
+
+* **tasks:** list tasks Stalwart stores without an .ics name ([#212](https://github.com/langmail/langmail-mcp/issues/212)) ([6b88d00](https://github.com/langmail/langmail-mcp/commit/6b88d0000256de3d37630ba354171c516f54d89b)), closes [#180](https://github.com/langmail/langmail-mcp/issues/180)
+
+### Features
+
+* **booking:** agents move bookings and ask bookers for another time ([#210](https://github.com/langmail/langmail-mcp/issues/210)) ([c6c9169](https://github.com/langmail/langmail-mcp/commit/c6c91694f441e3d1e6df63fd3deee81248c8d21c)), closes [#172](https://github.com/langmail/langmail-mcp/issues/172)
+* **self-hosted:** previews without links show the email's images ([#211](https://github.com/langmail/langmail-mcp/issues/211)) ([c0ca17f](https://github.com/langmail/langmail-mcp/commit/c0ca17f1e743b1758a7482a458e63cd7cb41c0da)), closes [#196](https://github.com/langmail/langmail-mcp/issues/196)
+
 # [1.3.0](https://github.com/langmail/langmail-mcp/compare/v1.2.0...v1.3.0) (2026-12-16)
 
 ### Features
