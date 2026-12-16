@@ -682,6 +682,9 @@ export const runAgent = (
         'claude',
         '-p',
         prompt,
+        // Sonnet, not the operator's default model (docs/evals.md).
+        '--model',
+        'sonnet',
         '--mcp-config',
         config.path,
         // Only the servers in that config: a claude.ai Langmail connector in

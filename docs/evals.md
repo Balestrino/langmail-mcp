@@ -6,6 +6,10 @@ seeds real messages into the mailbox it uses, removes them on exit and ends
 with `result: pass|fail|error · tool calls: N`. `error` is a crash, not a
 verdict, and N counts `mcp__langmail__*` calls only. A run costs model tokens
 and is not deterministic, so compare a few runs before and after a change.
+Every eval runs on Sonnet (`--model sonnet` in `scripts/agent-eval-lib.ts`),
+whatever the operator's default model is. The alias resolves to the newest
+Sonnet the installed `claude` knows, so compare runs made with the same
+`claude` version.
 
 You need the `claude` CLI on `PATH` and a Stalwart account that can be filled
 with test mail. The dev Stalwart in `infra/dev/stalwart` works: start it with
