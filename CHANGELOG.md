@@ -1,3 +1,9 @@
+# [1.5.0](https://github.com/langmail/langmail-mcp/compare/v1.4.0...v1.5.0) (2026-12-16)
+
+### Features
+
+* **tasks:** move a repeating task's last occurrence, past its end, and between dates and times ([#214](https://github.com/langmail/langmail-mcp/issues/214)) ([a980912](https://github.com/langmail/langmail-mcp/commit/a980912efb57939587047f158398581621bcc54e)), closes [#202](https://github.com/langmail/langmail-mcp/issues/202) [#202](https://github.com/langmail/langmail-mcp/issues/202)
+
 # [1.4.0](https://github.com/langmail/langmail-mcp/compare/v1.3.0...v1.4.0) (2026-12-16)
 
 ### Bug Fixes
