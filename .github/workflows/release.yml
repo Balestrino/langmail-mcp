@@ -164,12 +164,13 @@ jobs:
     name: Package under Node ${{ matrix.node }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The current LTS, and the lowest version the engines field allows (the
-    # dependencies need require(esm), on by default from 22.12).
+    # The current LTS, and the lowest 22 and 24 that offer the post-quantum
+    # key exchange X25519MLKEM768 (langmail/langmail-mcp#97). Both also have
+    # require(esm) on by default, which the dependencies need.
     strategy:
       fail-fast: false
       matrix:
-        node: ["lts/*", "22.12.0"]
+        node: ["lts/*", "22.20.0", "24.5.0"]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
