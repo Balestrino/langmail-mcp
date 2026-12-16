@@ -6,13 +6,16 @@
 // The parts that pin a day or a time are rewritten for the new anchor (the
 // moved occurrence, wall clock read as UTC): weekly days shift by as many
 // weekdays as the anchor moved, so a series on several days keeps its spacing
-// (every other week on several days is refused: there the shift would not);
+// (every other week or less often on several days, the old and new rules are
+// expanded and their gaps compared: a day carried across the week's start
+// would change them, and is refused);
 // a day of the month, an nth weekday of the month or year, a month of a yearly
 // rule and a time of day take the anchor's. A part that only filters a finer
 // rule (the weekdays of a daily rule, the months of a monthly one) stays when
 // it lets the new anchor through. BYSETPOS, BYYEARDAY and BYWEEKNO, and any
 // rule whose rewrite does not start on the new anchor, are refused: they cannot
-// be moved faithfully. COUNT and UNTIL are the caller's.
+// be moved faithfully. A refusal says why, for the agent to tell the user.
+// COUNT and UNTIL are the caller's.
 //
 // Pure in/out.
 
@@ -25,9 +28,19 @@ const UNMOVABLE = new Set(['BYSETPOS', 'BYYEARDAY', 'BYWEEKNO'])
 const BOUND_RE = /^(?:UNTIL|COUNT)=/iu
 const FINER_THAN_WEEKLY = new Set(['DAILY', 'HOURLY', 'MINUTELY', 'SECONDLY'])
 
-export type RuleRewrite = { rule: string } | { refused: true }
+// Why a rule cannot be moved: a part that counts something with no
+// counterpart on the new date, the days a move would carry across the start of
+// the week of an every-other-week rule, or anything else.
+export type RuleRefusal =
+  | { part: 'BYSETPOS' | 'BYYEARDAY' | 'BYWEEKNO' }
+  | { days: string[]; interval: number; kind: 'week-start' }
+  | { kind: 'other' }
 
-const REFUSED: RuleRewrite = { refused: true }
+export type RuleRewrite = { rule: string } | { refused: RuleRefusal }
+
+const REFUSED: RuleRewrite = { refused: { kind: 'other' } }
+// How many occurrences of an every-other-week rule are compared, per day it repeats on.
+const GAP_ROUNDS = 3
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n
 
@@ -66,11 +79,6 @@ const byDay = (value: string, m: Moved): string | undefined => {
     return plain && parsed.some((p) => p.day === m.to.getUTCDay()) ? value : undefined
   }
   if (plain) {
-    // Every other week on several days: shifting them across the week's start
-    // changes the gaps between them.
-    if (m.interval > 1 && parsed.length > 1 && shift !== 0) {
-      return
-    }
     return parsed.map((p) => WEEKDAYS[mod(p.day + shift, 7)]).join(',')
   }
   const [only] = parsed
@@ -142,19 +150,95 @@ const rewritePart = (name: string, value: string, m: Moved): string | undefined 
 
 const icalWall = (ms: number): string => new Date(ms).toISOString().slice(0, 19).replace(/[-:]/gu, '')
 
-// Whether the rule, expanded from `anchor`, has its first occurrence there.
-// Its end is the caller's to check.
-const startsOn = (rule: string, anchor: number): boolean => {
-  const unbounded = rule
+const WALK_END = new Date(Date.UTC(9999, 11, 31))
+
+const unbounded = (rule: string): string =>
+  rule
     .split(';')
     .filter((part) => !BOUND_RE.test(part.trim()))
     .join(';')
+
+// The rule's first `count` occurrences from `anchor`, each as the days since
+// the one before. Its end is left out.
+const gaps = (rule: string, anchor: number, count: number): number[] => {
+  const walls: number[] = []
   try {
-    const series = seriesRule(`DTSTART:${icalWall(anchor)}\nRRULE:${unbounded}`)
+    seriesRule(`DTSTART:${icalWall(anchor)}\nRRULE:${unbounded(rule)}`).between(
+      new Date(anchor),
+      WALK_END,
+      true,
+      (date) => {
+        walls.push(date.getTime())
+        return walls.length < count
+      }
+    )
+  } catch {
+    return []
+  }
+  return walls.slice(1).map((w, i) => Math.round((w - (walls[i] ?? w)) / DAY_MS))
+}
+
+// Whether the rule, expanded from `anchor`, has its first occurrence there.
+// Its end is the caller's to check.
+const startsOn = (rule: string, anchor: number): boolean => {
+  try {
+    const series = seriesRule(`DTSTART:${icalWall(anchor)}\nRRULE:${unbounded(rule)}`)
     return series.after(new Date(anchor), true)?.getTime() === anchor
   } catch {
     return false
   }
+}
+
+const partValue = (parts: { name: string; value: string }[], name: string): string | undefined =>
+  parts
+    .find((p) => p.name === name)
+    ?.value.trim()
+    .toUpperCase()
+
+// The days of an every-other-week rule (or one repeating less often) that a
+// move by `byDays` carries across the start of the week (WKST), in the order
+// the rule names them: the move changes the gaps between them.
+const crossing = (days: string, byDays: number, weekStart: string): string[] => {
+  const start = Math.max(0, WEEKDAYS.indexOf(weekStart as (typeof WEEKDAYS)[number]))
+  const shift = byDays >= 0 ? byDays % 7 : -(-byDays % 7)
+  return days
+    .split(',')
+    .map((d) => d.trim().toUpperCase())
+    .filter((d) => {
+      const at = mod(WEEKDAYS.indexOf(d as (typeof WEEKDAYS)[number]) - start, 7) + shift
+      return at < 0 || at > 6
+    })
+}
+
+// An every-other-week rule (or less often) on several days keeps its gaps:
+// undefined when it does, the refusal when the move changes them.
+const gapRefusal = (
+  from: string,
+  to: string,
+  m: Moved,
+  parts: { name: string; value: string }[]
+): RuleRewrite | undefined => {
+  const days = partValue(parts, 'BYDAY')
+  if (!(m.freq === 'WEEKLY' && m.interval > 1 && days?.includes(','))) {
+    return
+  }
+  // Calendar days, so a new time past midnight counts as a day.
+  const byDays = Math.floor(m.to.getTime() / DAY_MS) - Math.floor(m.from.getTime() / DAY_MS)
+  if (byDays % 7 === 0) {
+    // Whole weeks, or a new time of day: no day changes its week.
+    return
+  }
+  if (parts.some((p) => p.name === 'BYMONTH' || p.name === 'BYMONTHDAY')) {
+    return REFUSED
+  }
+  const count = days.split(',').length * GAP_ROUNDS + 1
+  const before = gaps(from, m.from.getTime(), count)
+  const after = gaps(to, m.to.getTime(), count)
+  if (before.length > 0 && before.join() === after.join()) {
+    return
+  }
+  const carried = crossing(days, byDays, partValue(parts, 'WKST') ?? 'MO')
+  return { refused: { days: carried.length > 0 ? carried : days.split(','), interval: m.interval, kind: 'week-start' } }
 }
 
 // `rrule` (the RRULE value) for the series whose occurrence at `fromWall`
@@ -164,15 +248,12 @@ export const rewriteRule = (rrule: string, fromWall: number, toWall: number): Ru
     const at = part.indexOf('=')
     return { name: part.slice(0, at).trim().toUpperCase(), value: part.slice(at + 1) }
   })
-  if (parts.some((p) => UNMOVABLE.has(p.name))) {
-    return REFUSED
+  const unmovable = parts.find((p) => UNMOVABLE.has(p.name))
+  if (unmovable) {
+    return { refused: { part: unmovable.name as 'BYSETPOS' | 'BYYEARDAY' | 'BYWEEKNO' } }
   }
   const m: Moved = {
-    freq:
-      parts
-        .find((p) => p.name === 'FREQ')
-        ?.value.trim()
-        .toUpperCase() ?? '',
+    freq: partValue(parts, 'FREQ') ?? '',
     from: new Date(fromWall),
     hasByMonth: parts.some((p) => p.name === 'BYMONTH'),
     interval: Number(parts.find((p) => p.name === 'INTERVAL')?.value ?? 1),
@@ -187,5 +268,9 @@ export const rewriteRule = (rrule: string, fromWall: number, toWall: number): Ru
     written.push(`${name}=${next}`)
   }
   const rule = written.join(';')
+  const refused = gapRefusal(rrule, rule, m, parts)
+  if (refused) {
+    return refused
+  }
   return startsOn(rule, toWall) ? { rule } : REFUSED
 }

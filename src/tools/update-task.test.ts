@@ -423,5 +423,135 @@ describe('update_task', () => {
       expect(textOf(result)).toContain('already has a record of its own')
       expect(writes).toEqual([])
     })
+
+    test('each rule that cannot move says why in words', async () => {
+      const { deps, objects } = fixture()
+      const cases = [
+        ['FREQ=MONTHLY;BYDAY=TH;BYSETPOS=2', 'by their position among several days'],
+        ['FREQ=YEARLY;BYYEARDAY=344', 'counts days of the year'],
+        ['FREQ=YEARLY;BYWEEKNO=50;BYDAY=TH', 'counts week numbers of the year'],
+        [
+          'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH',
+          'repeats every 2 weeks on several days, and moving it there would carry Thursday into another week',
+        ],
+      ]
+      for (const [i, [rule, why]] of cases.entries()) {
+        objects.get(REMINDERS.url)?.push({
+          data: todo(`UID:rule-${i}`, 'SUMMARY:Review', 'DUE;VALUE=DATE:20261210', `RRULE:${rule}`),
+          etag: '"1"',
+          url: `${REMINDERS.url}rule-${i}.ics`,
+        })
+        const result = await run(deps, { due: '2026-12-14', id: `rule-${i}`, occurrences: 'this-and-following' })
+        expect(textOf(result)).toContain(why as string)
+        expect(textOf(result)).toContain('occurrences: "this") still works')
+      }
+    })
+
+    test('a move to whole days at a time, past the end, says so', async () => {
+      const { deps, objects } = fixture()
+      objects.get(REMINDERS.url)?.push({
+        data: todo(
+          'UID:review',
+          'SUMMARY:Weekly review',
+          'DTSTART;VALUE=DATE:20261210',
+          'DUE;VALUE=DATE:20261210',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20270304'
+        ),
+        etag: '"1"',
+        url: `${REMINDERS.url}review.ics`,
+      })
+      const result = await run(deps, { due: '2026-12-14T09:00:00', id: 'review', occurrences: 'this-and-following' })
+      expect(textOf(result)).toBe(
+        [
+          'Task "Weekly review" updated in the list Reminders.',
+          'due: 2026-12-14T09:00:00 (Europe/Berlin)',
+          'repeats: now at a time of day',
+          'repeats until: 2027-03-08 (moved, so as many occurrences are left as before)',
+          'id: review#2026-12-14 (its next occurrence moved, so this is its id now)',
+        ].join('\n')
+      )
+    })
+
+    describe('on its last occurrence', () => {
+      const plants = (deps: ReturnType<typeof fixture>) =>
+        deps.objects.get(REMINDERS.url)?.push({
+          data: [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VTODO',
+            'UID:plants',
+            'SUMMARY:Water the plants',
+            'DTSTART;VALUE=DATE:20261212',
+            'DUE;VALUE=DATE:20261212',
+            'RRULE:FREQ=WEEKLY;BYDAY=SA;UNTIL=20261219',
+            'END:VTODO',
+            'BEGIN:VTODO',
+            'UID:plants',
+            'RECURRENCE-ID;VALUE=DATE:20261212',
+            'STATUS:COMPLETED',
+            'END:VTODO',
+            'END:VCALENDAR',
+            '',
+          ].join('\r\n'),
+          etag: '"1"',
+          url: `${REMINDERS.url}plants.ics`,
+        })
+
+      test('moves without occurrences, and the task stops repeating', async () => {
+        const f = fixture()
+        plants(f)
+        const result = await run(f.deps, { due: '2026-12-21', id: 'plants#2026-12-19' })
+        expect(textOf(result)).toBe(
+          [
+            'Task "Water the plants" updated in the list Reminders. It was the series’ last occurrence, so the task no longer repeats.',
+            'due: 2026-12-21',
+            'id: plants (a one-off task now)',
+          ].join('\n')
+        )
+        // The record of the occurrence ticked off first, then the task.
+        expect(f.writes).toEqual([`create ${REMINDERS.url}`, `update ${REMINDERS.url}plants.ics`])
+        expect(parseTodos(f.stored('plants#2026-12-12')[0]?.object.data ?? '')[0]).toMatchObject({
+          status: 'COMPLETED',
+        })
+        const [task] = parseTodos(f.stored('plants')[0]?.object.data ?? '')
+        expect(task).toMatchObject({ due: '2026-12-21' })
+        expect(task?.recurrence).toBeUndefined()
+      })
+
+      test('with a list, the records go to the list the task moves to', async () => {
+        const f = fixture()
+        plants(f)
+        await run(f.deps, { due: '2026-12-21', id: 'plants', list: 'Work' })
+        expect(f.writes[0]).toBe(`create ${WORK.url}`)
+        expect(f.stored('plants#2026-12-12')[0]?.list).toBe(WORK.url)
+        expect(f.stored('plants')[0]?.list).toBe(WORK.url)
+      })
+
+      test('a record that is there already is left as it is', async () => {
+        const f = fixture()
+        plants(f)
+        f.objects.get(REMINDERS.url)?.push({
+          data: todo('UID:plants#2026-12-12', 'SUMMARY:Water the plants', 'STATUS:COMPLETED'),
+          etag: '"1"',
+          url: `${REMINDERS.url}done.ics`,
+        })
+        await run(f.deps, { due: '2026-12-21', id: 'plants', occurrences: 'this' })
+        expect(f.writes).toEqual([`update ${REMINDERS.url}plants.ics`])
+      })
+
+      test('when the task cannot be written, the new records are deleted again', async () => {
+        const f = fixture(undefined, { update: true })
+        plants(f)
+        const result = await run(f.deps, { due: '2026-12-21', id: 'plants' })
+        expect(result.isError).toBe(true)
+        expect(textOf(result)).toContain('Nothing was changed')
+        expect(f.writes).toEqual([
+          `create ${REMINDERS.url}`,
+          `update ${REMINDERS.url}plants.ics`,
+          `delete ${REMINDERS.url}new-1.ics`,
+        ])
+        expect(f.stored('plants#2026-12-12')).toEqual([])
+      })
+    })
   })
 })

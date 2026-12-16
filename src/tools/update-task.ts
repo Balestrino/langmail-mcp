@@ -4,11 +4,13 @@
 // properties the call names change. A move is a WebDAV MOVE (caldav/client.ts
 // moveEvent), so the stored task goes over byte for byte.
 //
-// A repeating task's due date moves only with `occurrences`. `this` writes the
+// A repeating task's due date moves only with `occurrences`, except on its
+// last occurrence, where the task becomes a one-off. `this` writes the
 // occurrence split off as a new object (in `list` when the call names one, so
 // the series stays where it is) before the series moves on, and deletes it
 // again when the server refuses the series, so a failure never loses the
-// occurrence.
+// occurrence. The one-off writes the records of occurrences ticked off the
+// same way, before the task.
 //
 // A task is not a calendar event (update_calendar_event); the descriptions
 // point at each other.
@@ -37,6 +39,7 @@ import {
   updateEvent,
   withTrailingSlash,
 } from '../caldav/client.ts'
+import { type RuleRefusal } from '../caldav/rule-rewrite.ts'
 import { planUpdate, type TaskChanges, type UpdateOutcome, type UpdatePlan } from '../caldav/task-update.ts'
 import { taskEntries } from '../caldav/tasks.ts'
 import {
@@ -76,8 +79,8 @@ export const updateTaskInput = z.object({
     .min(1)
     .describe(
       'The task’s id, as list_tasks prints it. For an open repeating task (an id ending in #<date>) a change ' +
-        'of title, notes, priority, alert or list applies to the whole series, and a due date needs occurrences; ' +
-        'a completed occurrence’s id changes only that record.'
+        'of title, notes, priority, alert or list applies to the whole series, and a due date needs occurrences, ' +
+        'except on its last occurrence; a completed occurrence’s id changes only that record.'
     ),
   list: z
     .string()
@@ -99,8 +102,10 @@ export const updateTaskInput = z.object({
     .describe(
       'Required to change the due date of a repeating task: "this" moves only its open occurrence, which ' +
         'becomes a task of its own, and the series goes on as before; "this-and-following" moves it and every ' +
-        'later one, so "every Thursday" becomes "every Monday". If the user did not say which, ask them. ' +
-        'Every other change in a "this" call applies to that occurrence only.'
+        'later one, so "every Thursday" becomes "every Monday". Every other change in a "this" call applies to ' +
+        'that occurrence only. If the user did not say which, leave it out: the series’ last occurrence then ' +
+        'moves and the task stops repeating, and any other is left as it was, with a result that says to ask ' +
+        'the user.'
     ),
   priority: z
     .enum(['high', 'medium', 'low', NONE])
@@ -193,11 +198,50 @@ const refusal = (id: string, outcome: Exclude<UpdateOutcome, { kind: 'changed' }
 const IN_APP = 'The user can change the series in their task app.'
 
 // What is left when every later occurrence cannot move: only this one, if the
-// user agrees, unless it is the series' last.
+// user agrees, unless it is the last in the series' rule.
 const otherwise = (outcome: Extract<UpdateOutcome, { kind: 'repeating-due' }>): string =>
   outcome.last
     ? `It is the series’ last occurrence, so moving only it is not possible either. ${IN_APP}`
     : `Moving only this occurrence (occurrences: "this") still works: ask the user whether they want that. ${IN_APP}`
+
+const DAY_NAMES: Record<string, string> = {
+  FR: 'Friday',
+  MO: 'Monday',
+  SA: 'Saturday',
+  SU: 'Sunday',
+  TH: 'Thursday',
+  TU: 'Tuesday',
+  WE: 'Wednesday',
+}
+
+const listed = (items: string[]): string =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? '')
+
+// Why the rule cannot be moved, in words: what it counts that the new date
+// has no counterpart for.
+const ruleReason = (rule: RuleRefusal | undefined): string => {
+  if (!rule || 'kind' in rule) {
+    if (rule?.kind === 'week-start') {
+      const days = listed(rule.days.map((d) => DAY_NAMES[d] ?? d))
+      return (
+        `it repeats every ${rule.interval} weeks on several days, and moving it there would carry ${days} into ` +
+        'another week, which changes the gaps between the days'
+      )
+    }
+    return 'its repeat rule cannot be rewritten for that date'
+  }
+  switch (rule.part) {
+    case 'BYSETPOS':
+      return (
+        'its repeat rule picks occurrences by their position among several days (such as "the last workday of ' +
+        'the month"), which has no single meaning on another date'
+      )
+    case 'BYYEARDAY':
+      return 'its repeat rule counts days of the year, which has no single meaning on another date'
+    default:
+      return 'its repeat rule counts week numbers of the year, which has no single meaning on another date'
+  }
+}
 
 const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'repeating-due' }>): string => {
   const task = `the repeating task ${named(id, outcome.title)}`
@@ -221,19 +265,23 @@ const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'r
       )
     case 'last':
       return (
-        `This is the last occurrence of ${task}, so there is no series left to keep: occurrences: ` +
-        `"this-and-following" moves it. ${NOTHING}`
+        `This is the last occurrence in the repeat rule of ${task}; only added dates follow it, so moving it ` +
+        `alone would leave no rule to repeat by: occurrences: "this-and-following" moves it. ${NOTHING}`
       )
     case 'rule':
-      return `The series of ${task} cannot be moved to that date: its repeat rule cannot be rewritten for it. ${NOTHING} ${otherwise(outcome)}`
+      return `The series of ${task} cannot be moved to that date: ${ruleReason(outcome.rule)}. ${NOTHING} ${otherwise(outcome)}`
     case 'until':
-      return `The new date is after the end of ${task}, so the moved series would have no occurrence. ${NOTHING} ${otherwise(outcome)}`
+      return (
+        `The series of ${task} cannot be moved to that date within its end date: the moved series would not ` +
+        `have its next occurrence there. ${NOTHING} ${otherwise(outcome)}`
+      )
     case 'before-done':
       return `The new date is on or before an occurrence of ${task} that is ticked off already. ${NOTHING} ${otherwise(outcome)}`
     default:
       return (
-        `${task[0]?.toUpperCase()}${task.slice(1)} has an end date or changed, skipped or added occurrences, which ` +
-        `cannot move from a date to a time or back, or off a time with no time zone. ${NOTHING} Pass due in the ` +
+        `${task[0]?.toUpperCase()}${task.slice(1)} cannot move from a date to a time or back, or off a time with ` +
+        'no time zone: it repeats more often than daily or at set times of day, an added occurrence is a period, ' +
+        `or two of its changed, skipped or added occurrences would fall on one date. ${NOTHING} Pass due in the ` +
         `form the task has (a date, or a date-time). ${otherwise(outcome)}`
       )
   }
@@ -282,13 +330,65 @@ const move = async (deps: UpdateTaskDeps, token: string, located: Located, dest:
 interface Written {
   alerts: Date[]
   alertsMoved?: true
+  endMoved?: string
+  form?: 'dates' | 'timed'
   // The id list_tasks prints for the task afterwards.
   id: string
   located: Located
   moved?: Moved
+  // The series' last occurrence became a one-off task.
+  oneOff?: true
   // The open occurrence split off (`occurrences: "this"`), in the list `list`.
   split?: { id: string; list: CalendarSummary; next?: { due?: string; id: string } }
   title: string
+}
+
+// The result's first line: what happened to the task, and where it is.
+const headLine = (w: Written, dest: CalendarSummary | undefined, fieldsChanged: boolean): string => {
+  const moved = w.moved
+  const where = calendarLabel(w.located.list)
+  if (w.split) {
+    const next = w.split.next
+    const goesOn = next ? `; the series goes on with ${next.id}${next.due ? `, due ${next.due}` : ''}` : ''
+    return (
+      `Task "${w.title}": this occurrence is now a task of its own in the list ${calendarLabel(w.split.list)}` +
+      `${goesOn}.`
+    )
+  }
+  const ended = w.oneOff ? ' It was the series’ last occurrence, so the task no longer repeats.' : ''
+  if (!(moved && dest)) {
+    return `Task "${w.title}" updated in the list ${where}.${ended}`
+  }
+  const verb = fieldsChanged ? 'updated' : 'left as it was'
+  switch (moved.kind) {
+    case 'moved':
+      return `Task "${w.title}" ${fieldsChanged ? 'updated and ' : ''}moved from ${where} to the list ${calendarLabel(dest)}.${ended}`
+    case 'same':
+      return `Task "${w.title}" ${verb}; it is in the list ${where} already.${ended}`
+    case 'refused':
+      return `Task "${w.title}" ${verb}, but not moved to ${calendarLabel(dest)}: ${moved.reason}. It is still in the list ${where}.${ended}`
+    default:
+      return (
+        `Task "${w.title}" ${verb}, but the move to ${calendarLabel(dest)} broke off and may or may not have ` +
+        `happened; check with list_tasks before trying again.${ended}`
+      )
+  }
+}
+
+// What changed about a series' repeating: its type, its end.
+const seriesLines = (w: Written): string[] => [
+  ...(w.form ? [w.form === 'timed' ? 'repeats: now at a time of day' : 'repeats: now on whole days'] : []),
+  ...(w.endMoved ? [`repeats until: ${w.endMoved} (moved, so as many occurrences are left as before)`] : []),
+]
+
+const idLine = (w: Written, args: UpdateTaskArgs): string => {
+  if (w.split) {
+    return `id: ${w.id} (the moved occurrence, a task of its own now)`
+  }
+  if (w.id === args.id) {
+    return `id: ${w.id}`
+  }
+  return `id: ${w.id}${w.oneOff ? ' (a one-off task now)' : ' (its next occurrence moved, so this is its id now)'}`
 }
 
 const resultText = (
@@ -298,37 +398,7 @@ const resultText = (
   ctx: { now: Date; timeZone: string }
 ): string => {
   const { timeZone } = ctx
-  const fieldsChanged = changesFields(args)
-  const moved = w.moved
-  const head = (() => {
-    const where = calendarLabel(w.located.list)
-    if (w.split) {
-      const next = w.split.next
-      const goesOn = next ? `; the series goes on with ${next.id}${next.due ? `, due ${next.due}` : ''}` : ''
-      return (
-        `Task "${w.title}": this occurrence is now a task of its own in the list ${calendarLabel(w.split.list)}` +
-        `${goesOn}.`
-      )
-    }
-    if (!(moved && dest)) {
-      return `Task "${w.title}" updated in the list ${where}.`
-    }
-    const verb = fieldsChanged ? 'updated' : 'left as it was'
-    switch (moved.kind) {
-      case 'moved':
-        return `Task "${w.title}" ${fieldsChanged ? 'updated and ' : ''}moved from ${where} to the list ${calendarLabel(dest)}.`
-      case 'same':
-        return `Task "${w.title}" ${verb}; it is in the list ${where} already.`
-      case 'refused':
-        return `Task "${w.title}" ${verb}, but not moved to ${calendarLabel(dest)}: ${moved.reason}. It is still in the list ${where}.`
-      default:
-        return (
-          `Task "${w.title}" ${verb}, but the move to ${calendarLabel(dest)} broke off and may or may not have ` +
-          'happened; check with list_tasks before trying again.'
-        )
-    }
-  })()
-  const lines = [head]
+  const lines = [headLine(w, dest, changesFields(args))]
   if (args.title !== undefined) {
     lines.push(`title: ${args.title}`)
   }
@@ -337,6 +407,7 @@ const resultText = (
       `due: ${args.due === NONE || isDateOnly(args.due) ? args.due : formatWall(resolveInputDateTime(args.due, timeZone, false), timeZone)}`
     )
   }
+  lines.push(...seriesLines(w))
   if (args.priority !== undefined) {
     lines.push(`priority: ${args.priority}`)
   }
@@ -356,11 +427,7 @@ const resultText = (
     })
     lines.push(`alert: ${alerts.length > 0 ? alerts.join(', ') : 'none'}`)
   }
-  if (w.split) {
-    lines.push(`id: ${w.id} (the moved occurrence, a task of its own now)`)
-  } else {
-    lines.push(w.id === args.id ? `id: ${w.id}` : `id: ${w.id} (its next occurrence moved, so this is its id now)`)
-  }
+  lines.push(idLine(w, args))
   return lines.join('\n')
 }
 
@@ -450,6 +517,17 @@ interface Apply {
   token: string
 }
 
+// The id list_tasks prints for the task afterwards.
+const idOf = (outcome: Extract<UpdateOutcome, { kind: 'changed' }>, update: string, a: Apply): string => {
+  if (outcome.oneOff) {
+    return a.target.uid
+  }
+  if (outcome.split) {
+    return outcome.split.id
+  }
+  return a.args.due === undefined ? a.args.id : idAfter(update, a.target.uid, a.args.id, a.timeZone)
+}
+
 // Plans the change to the task found and writes it.
 const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> => {
   const { args, dest, index, located, now, target, timeZone, token } = a
@@ -464,19 +542,20 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
   if (plan.outcome.kind !== 'changed') {
     return errorResult(refusal(args.id, plan.outcome))
   }
-  const { split } = plan.outcome
-  const id = split?.id ?? (args.due === undefined ? args.id : idAfter(plan.update ?? '', target.uid, args.id, timeZone))
+  const { oneOff, split } = plan.outcome
+  const id = idOf(plan.outcome, plan.update ?? '', a)
   // A completed occurrence's record has the id of its date: the moved
   // occurrence must not take one that is in use.
-  if (id !== args.id && (await index.find(id)).length > 0) {
+  if (!oneOff && id !== args.id && (await index.find(id)).length > 0) {
     return errorResult(
       `The task "${plan.outcome.title}" already has a record of its own for the occurrence on that date (id ${id}). ` +
         `${NOTHING} Pick another date, or the user can change it in their task app.`
     )
   }
   const base = { alerts: plan.outcome.alerts, id, located, title: plan.outcome.title }
+  // Where new objects go: the list the task ends up in.
+  const list = dest ?? located.list
   if (split) {
-    const list = dest ?? located.list
     const failed = await writeSplit(deps, token, located, list, plan, id)
     if (failed) {
       return failed
@@ -484,19 +563,87 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
     return textResult(resultText(args, { ...base, split: { ...split, list } }, dest, { now, timeZone }))
   }
   const fieldsChanged = changesFields(args)
-  if (fieldsChanged && (await put(deps, token, located, plan.update ?? '')) !== 'written') {
-    return errorResult('The server refused the change, or the task changed meanwhile. Nothing was changed; try again.')
+  const failed = fieldsChanged ? await writeChange(deps, { index, list, located, plan, token }) : undefined
+  if (failed) {
+    return failed
   }
   const moved = dest ? await move(deps, token, located, dest) : undefined
+  const { alertsMoved, endMoved, form } = plan.outcome
   const written: Written = {
     ...base,
-    ...(plan.outcome.alertsMoved ? { alertsMoved: true as const } : {}),
+    ...(alertsMoved ? { alertsMoved } : {}),
+    ...(endMoved ? { endMoved } : {}),
+    ...(form ? { form } : {}),
+    ...(oneOff ? { oneOff } : {}),
     ...(moved ? { moved } : {}),
   }
   const text = resultText(args, written, dest, { now, timeZone })
   // A call that only moved the task, and did not move it, changed nothing.
   const notMoved = moved?.kind === 'refused' || moved?.kind === 'unknown'
   return !fieldsChanged && notMoved ? errorResult(text) : textResult(text)
+}
+
+const REFUSED = 'The server refused the change, or the task changed meanwhile. Nothing was changed; try again.'
+
+interface RecordsWrite {
+  index: TaskIndex
+  list: CalendarSummary
+  located: Located
+  plan: UpdatePlan
+  token: string
+}
+
+// The task written back, with the records its plan makes first, if any.
+// Undefined when all were written.
+const writeChange = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<ToolResult | undefined> => {
+  if (w.plan.records) {
+    return writeWithRecords(deps, w)
+  }
+  return (await put(deps, w.token, w.located, w.plan.update ?? '')) === 'written' ? undefined : errorResult(REFUSED)
+}
+
+// The series' last occurrence made a one-off: the records of the occurrences
+// ticked off are written first (one already there, say from complete_tasks, is
+// left as it is), in the list the task ends up in, then the task. Should the server refuse the task, the new
+// records are deleted again, so they never show twice; should an exchange
+// break off, what was written is kept. Undefined when all were written.
+const writeWithRecords = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<ToolResult | undefined> => {
+  const urls: string[] = []
+  const undo = async (): Promise<boolean> => {
+    const results = await Promise.allSettled(urls.map((url) => deps.deleteTask({ token: w.token, url })))
+    return results.every((r) => r.status === 'fulfilled')
+  }
+  const leftBehind =
+    'The server refused the change, but the records of the occurrences ticked off written before could not ' +
+    'all be deleted again: they now show twice. The user can delete them in their task app.'
+  const broke =
+    'Writing the records of the occurrences ticked off broke off and may or may not have happened. Check with ' +
+    'list_tasks (status: "completed") before trying again: a record listed twice can be deleted in the task app.'
+  for (const record of w.plan.records ?? []) {
+    if ((await w.index.find(record.id)).length > 0) {
+      continue
+    }
+    try {
+      urls.push(await deps.createTask({ calendarUrl: w.list.url, ical: record.ical, token: w.token }))
+    } catch (err) {
+      if (!(err instanceof CalDavError)) {
+        return errorResult(broke)
+      }
+      return (await undo()) ? errorResult(REFUSED) : errorResult(leftBehind)
+    }
+  }
+  const task = await put(deps, w.token, w.located, w.plan.update ?? '')
+  if (task === 'written') {
+    return
+  }
+  if (task === 'unknown') {
+    return errorResult(
+      'The records of the occurrences ticked off were written, but changing the task broke off and may or may ' +
+        'not have happened. Check with list_tasks before trying again: a record listed twice can be deleted in ' +
+        'the task app.'
+    )
+  }
+  return (await undo()) ? errorResult(REFUSED) : errorResult(leftBehind)
 }
 
 // `occurrences: "this"`: the occurrence written as a task of its own first,
@@ -512,7 +659,7 @@ const writeSplit = async (
   plan: UpdatePlan,
   id: string
 ): Promise<ToolResult | undefined> => {
-  const refused = 'The server refused the change, or the task changed meanwhile. Nothing was changed; try again.'
+  const refused = REFUSED
   let url: string
   try {
     url = await deps.createTask({ calendarUrl: list.url, ical: plan.create ?? '', token })
@@ -583,7 +730,9 @@ export const registerUpdateTask = (
         'and remindAt take "none" to remove them, and notes: "" clears the notes. For a repeating task a ' +
         'change applies to the whole series, except a new due date, which needs occurrences: "this" for only the ' +
         'open occurrence ("push this week’s to Monday"), "this-and-following" for it and every later one ' +
-        '("Mondays from now on"); if the user did not say which, ask them. The result names what changed and the list the task is in. To ' +
+        '("Mondays from now on"); if the user did not say which, leave occurrences out: the series’ last ' +
+        'occurrence moves without it, and otherwise the result says to ask the user. The result names what ' +
+        'changed and the list the task is in. To ' +
         'tick a task off, use complete_tasks. Something on the calendar, such as an appointment, is a calendar ' +
         'event: change it with update_calendar_event. Nobody is notified.',
       inputSchema: updateTaskInput,

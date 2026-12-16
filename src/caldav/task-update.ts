@@ -19,9 +19,17 @@
 //     apps do not read one (#90). The call's other changes go to the copy.
 //   - `this-and-following` moves the series from its open occurrence on: the
 //     rule is rewritten for the new day (rule-rewrite.ts), a COUNT loses the
-//     occurrences before, UNTIL stays, later overrides and skipped dates move
-//     to the same place in the new series, and fixed-time alarms move with it.
-//     Added dates (RDATE) stay.
+//     occurrences before, later overrides and skipped dates move to the same
+//     place in the new series, and fixed-time alarms move with it. Added dates
+//     (RDATE) stay. UNTIL stays, unless the moved series would have fewer
+//     occurrences up to it: then it moves to the last of as many as were left.
+//     A move between a date and a time (or off a floating time) writes every
+//     RECURRENCE-ID, EXDATE, RDATE and UNTIL in the new form.
+//   - On the series' last occurrence (no later one in the rule or an added
+//     date), whatever `occurrences` says, the task becomes a one-off at the new
+//     date: no rule is left to tell the app it repeats. Each occurrence an
+//     override ticked off becomes a completed record of its own, as
+//     complete_tasks writes one, so it stays ticked off.
 // - An alert replaces every alarm of the task with one at a fixed time, the
 //   form create_task writes, and overrides lose theirs; "none" removes them all.
 //
@@ -32,7 +40,7 @@ import { type ParsedTodo } from '../ical/index.ts'
 import { foldLine } from './ical.ts'
 import { splitUtcUntil } from './recurrence.ts'
 import { seriesRule } from './rule-occurs.ts'
-import { rewriteRule } from './rule-rewrite.ts'
+import { type RuleRefusal, rewriteRule } from './rule-rewrite.ts'
 import {
   ABSOLUTE_TRIGGER_RE,
   COUNT_RE,
@@ -42,6 +50,7 @@ import {
   lowerCount,
   movedOn,
   occurrenceCopy,
+  occurrenceTask,
   occurrenceTimes,
   replacedCalendar,
   type Stored,
@@ -55,6 +64,7 @@ import {
   instantOf,
   isDone,
   type OpenStep,
+  occurrenceDate,
   occurrenceKey,
   seriesStep,
   startOf,
@@ -84,6 +94,13 @@ const ICAL_VALUE_RE = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/u
 // in the moved series; one further out keeps its date.
 const MAX_MAPPED = 1000
 const WALK_END = new Date(Date.UTC(9999, 11, 31))
+const UNTIL_VALUE_RE = /((?:^|;)UNTIL=)([^;]*)/iu
+const TYPE_PARAM_RE = /^(?:VALUE|TZID)=/iu
+const UNTIL_PART_RE = /^UNTIL=/iu
+const FREQ_RE = /(?:^|;)FREQ=(\w+)/iu
+const BYTIME_RE = /(?:^|;)BY(?:HOUR|MINUTE|SECOND)=/iu
+const PERIOD_RE = /VALUE=PERIOD/iu
+const FINER_THAN_DAILY = new Set(['HOURLY', 'MINUTELY', 'SECONDLY'])
 const RELATIVE_TRIGGER_RE = /^TRIGGER(?![^:]*VALUE=DATE-TIME)[;:]/imu
 const END_TRIGGER_RE = /^TRIGGER[^:]*RELATED=END/imu
 const TZID_RE = /^TZID:(.+)$/imu
@@ -114,34 +131,45 @@ export type RepeatingReason =
   | 'remove'
   // The rule, start or zone cannot be read, or nothing is open.
   | 'unreadable'
-  // `this` on the series' last occurrence.
+  // `this` on the series' last occurrence in its rule, with an added date
+  // (RDATE) after it.
   | 'last'
   // `this-and-following`: the rule cannot be moved faithfully.
   | 'rule'
-  // `this-and-following`: the new date is after the series' end.
+  // `this-and-following`: the new date is after the series' end, and the end
+  // could not move with it.
   | 'until'
   // `this-and-following`: the new date is on or before an occurrence ticked off.
   | 'before-done'
   // `this-and-following`: a date for a timed series or the other way round,
-  // where the end or changed or skipped occurrences would need it too.
+  // where the rule repeats more often than daily or within a day, an added
+  // date is a period, or two changed, skipped or added occurrences would fall
+  // on one date.
   | 'form'
 
 export type UpdateOutcome =
   | { kind: 'not-found' }
   | { kind: 'assigned'; title: string }
-  // `last`: the open occurrence is the series' last.
-  | { kind: 'repeating-due'; last?: true; reason: RepeatingReason; title: string }
+  // `last`: the open occurrence is the series' last in its rule. `rule`: why
+  // the rule cannot be moved, for `rule`.
+  | { kind: 'repeating-due'; last?: true; reason: RepeatingReason; rule?: RuleRefusal; title: string }
   // The id names another occurrence than the open one, `next`.
   | { kind: 'not-open'; next: string; title: string }
   // Removing the due date would leave an alarm set relative to it.
   | { kind: 'relative-alarm'; title: string }
   // `alerts`: the fixed-time alerts the task has afterwards; `alertsMoved`
   // when they moved with a series. `split`: the open occurrence became a task
-  // of its own with id `id`, and the series goes on at `next`.
+  // of its own with id `id`, and the series goes on at `next`. `oneOff`: it was
+  // the series' last occurrence, and the task no longer repeats. `endMoved`:
+  // the series now ends on that date, so as many occurrences are left.
+  // `form`: the series turned from dates into times, or the other way round.
   | {
       alerts: Date[]
       alertsMoved?: true
+      endMoved?: string
+      form?: 'dates' | 'timed'
       kind: 'changed'
+      oneOff?: true
       split?: { id: string; next?: { due?: string; id: string } }
       title: string
     }
@@ -150,6 +178,10 @@ export interface UpdatePlan {
   // A new object for the task list: the occurrence `this` split off.
   create?: string
   outcome: UpdateOutcome
+  // New objects for the task list, written before `update`: the records of
+  // occurrences ticked off, when the series' last occurrence became a one-off.
+  // `id` is the record's id, which list_tasks printed for the occurrence.
+  records?: { ical: string; id: string }[]
   // The stored object rewritten, to PUT back under its ETag.
   update?: string
 }
@@ -211,6 +243,8 @@ const absoluteAlerts = (c: Component): Date[] =>
 interface DueChange {
   alertsMoved?: true
   changes: Record<string, string | null>
+  endMoved?: string
+  form?: 'dates' | 'timed'
   // The master to apply `changes` to, when the move rewrote more of it.
   master?: Component
   // Overrides rewritten by the move, by the component they replace; null
@@ -294,13 +328,30 @@ const oneOffDue = (master: Stored, p: UpdateParams, due: TodoDue): DueEdit => {
   }
 }
 
-// `last`: the open occurrence is the series' last, so `this` is no way out.
-const refusedAs = (reason: RepeatingReason, title: string, last = false): { refused: UpdateOutcome } => ({
-  refused: { kind: 'repeating-due', reason, title, ...(last ? { last: true as const } : {}) },
+// `last`: the open occurrence is the series' last in its rule, so `this` is no way out.
+const refusedAs = (
+  reason: RepeatingReason,
+  title: string,
+  last = false,
+  rule?: RuleRefusal
+): { refused: UpdateOutcome } => ({
+  refused: {
+    kind: 'repeating-due',
+    reason,
+    title,
+    ...(last ? { last: true as const } : {}),
+    ...(rule ? { rule } : {}),
+  },
 })
 
-const hasDates = (master: Stored): boolean =>
-  hasProperty(master.component, 'EXDATE') || hasProperty(master.component, 'RDATE')
+// The values of every line of a multi-valued property (EXDATE, RDATE).
+const listValues = (c: Component, name: string): { head: string; values: string[] }[] =>
+  c.entries
+    .filter((e) => e.key === name)
+    .map((e) => {
+      const line = e.lines.map((l, i) => (i === 0 ? l : l.slice(1))).join('')
+      return { head: lineHead(line), values: lineValue(line).split(',') }
+    })
 
 // The series' open occurrence, which the id must name when it names one.
 const openStepOf = (master: Stored, all: Stored[], p: UpdateParams): OpenStep | UpdateOutcome => {
@@ -373,6 +424,104 @@ const shiftedValue = (raw: string, wallBy: number, utcBy: number): string => {
   return iso.endsWith('Z') ? `${icalWall(Date.parse(iso) + utcBy)}Z` : icalWall(wallMs(iso) + wallBy)
 }
 
+// --- a series moved between dates and times ------------------------------
+
+const zoneOf = (time: TaskTime, timeZone: string): string =>
+  time.tzid && isValidTimeZone(time.tzid) ? time.tzid : timeZone
+
+// An occurrence's wall clock (the anchor's) as a value in `form`'s type: a
+// date, UTC, or a wall clock (zoned or floating).
+const valueIn = (form: TaskTime, wall: number): string => {
+  if (form.allDay) {
+    return icalValue(new Date(wall).toISOString().slice(0, 10))
+  }
+  return form.value.endsWith('Z') ? `${icalWall(wall)}Z` : icalWall(wall)
+}
+
+// A value written for the series `from` in the type of the series `to`: a
+// date takes the new start's time of day, a time its date in the series' own
+// zone, a floating time the new zone.
+const convertedValue = (raw: string, from: TaskTime, to: TaskTime, timeZone: string): string => {
+  const iso = isoOf(raw)
+  if (!iso) {
+    return raw
+  }
+  if (to.allDay) {
+    if (iso.length === 10) {
+      return icalValue(iso)
+    }
+    return icalValue(
+      iso.endsWith('Z') ? toWallClockIso(new Date(iso), zoneOf(from, timeZone)).slice(0, 10) : iso.slice(0, 10)
+    )
+  }
+  const utc = to.value.endsWith('Z')
+  if (iso.length === 10) {
+    const wall = icalValue(`${iso}T${to.value.slice(11, 19)}`)
+    return utc ? `${wall}Z` : wall
+  }
+  if (iso.endsWith('Z')) {
+    return utc
+      ? `${icalValue(iso.slice(0, 19))}Z`
+      : icalValue(toWallClockIso(new Date(iso), zoneOf(to, timeZone)).slice(0, 19))
+  }
+  if (utc) {
+    return `${icalWall(instantOf({ ...(from.tzid ? { tzid: from.tzid } : {}), value: iso }, timeZone))}Z`
+  }
+  // A floating time keeps its wall clock, now in the new zone.
+  return icalValue(iso)
+}
+
+// A line's name and parameters with the value type of `to`: VALUE=DATE for a
+// date, the TZID of a zoned time, neither for UTC or floating.
+const headIn = (head: string, to: TaskTime): string => {
+  const [name = '', ...params] = head.split(';')
+  const kept = params.filter((p) => !TYPE_PARAM_RE.test(p))
+  let typed: string[] = []
+  if (to.allDay) {
+    typed = ['VALUE=DATE']
+  } else if (to.tzid) {
+    typed = [`TZID=${to.tzid}`]
+  }
+  return [name, ...kept, ...typed].join(';')
+}
+
+// The rule's UNTIL in the type of the series `to` (RFC 5545 §3.3.10): a date
+// for dates, UTC for a time.
+const untilIn = (rule: string, from: TaskTime, to: TaskTime, timeZone: string): string =>
+  rule.replace(UNTIL_VALUE_RE, (_all, lead: string, raw: string) => {
+    if (to.allDay) {
+      return `${lead}${convertedValue(raw, from, to, timeZone)}`
+    }
+    const iso = isoOf(raw)
+    if (!iso || iso.endsWith('Z')) {
+      return `${lead}${raw}`
+    }
+    // A date ends at the new time of day on it; a floating time is read in its zone.
+    const at =
+      iso.length === 10
+        ? instantOf({ ...to, value: `${iso}T${to.value.slice(11)}` }, timeZone)
+        : instantOf({ ...(from.tzid ? { tzid: from.tzid } : {}), value: iso }, timeZone)
+    return Number.isNaN(at) ? `${lead}${raw}` : `${lead}${icalWall(at)}Z`
+  })
+
+// Why the series cannot turn between dates and times, if it cannot.
+const formBlocked = (master: Stored, rule: string, to: TaskTime): boolean => {
+  const freq = FREQ_RE.exec(rule)?.[1]?.toUpperCase() ?? ''
+  if (FINER_THAN_DAILY.has(freq) || (to.allDay && BYTIME_RE.test(rule))) {
+    return true
+  }
+  return listValues(master.component, 'RDATE').some((l) => PERIOD_RE.test(l.head))
+}
+
+const hasDuplicate = (values: string[]): boolean => new Set(values).size !== values.length
+
+// Whether two values of one kind now fall on one date (or moment).
+const collides = (master: Component, overrides: Component[]): boolean => {
+  const ids = overrides.map((c) => lineValue(propertyLine(c, 'RECURRENCE-ID') ?? ''))
+  const of = (name: string): string[] => listValues(master, name).flatMap((l) => l.values)
+  return hasDuplicate(ids) || hasDuplicate(of('EXDATE')) || hasDuplicate(of('RDATE'))
+}
+
 const withLine = (c: Component, name: string, line: (old: string) => string): Component => {
   const old = propertyLine(c, name)
   return old ? withProperties(c, { [name]: line(old) }) : c
@@ -384,6 +533,9 @@ interface Mapping {
   // moved series ends before it; undefined when it does not move (before the
   // open occurrence, or not one of the rule's).
   place: (key: number) => { from: number; to: number } | 'gone' | undefined
+  // The moved series' start, when its value type differs from `anchor`'s:
+  // every value is written in its type, the ones that do not move too.
+  retyped?: TaskTime
   timeZone: string
 }
 
@@ -394,12 +546,27 @@ const instantBy = (m: Mapping, from: number, to: number): number => {
   return Number.isNaN(by) ? 0 : by
 }
 
+// A value of the series at `to` (its wall clock) after the move: in the moved
+// series' type when it changes, else in the value's own.
+const placedValue = (raw: string, to: number, m: Mapping): string =>
+  m.retyped ? valueIn(m.retyped, to) : valueAt(raw, to, m.anchor, m.timeZone)
+
+// A value that does not move, in the moved series' type.
+const keptValue = (raw: string, m: Mapping): string =>
+  m.retyped ? convertedValue(raw, m.anchor, m.retyped, m.timeZone) : raw
+
+const keptHead = (head: string, m: Mapping): string => (m.retyped ? headIn(head, m.retyped) : head)
+
 // The EXDATE entries with their values from the open occurrence on moved to
-// their place in the moved series; one past its end goes.
-const mappedExdates = (c: Component, m: Mapping): Component => ({
+// their place in the moved series; one past its end goes. RDATE values stay on
+// their dates, in the moved series' type.
+const mappedDates = (c: Component, m: Mapping): Component => ({
   ...c,
   entries: c.entries.flatMap((e) => {
-    if (e.key !== 'EXDATE') {
+    if (e.key !== 'EXDATE' && e.key !== 'RDATE') {
+      return [e]
+    }
+    if (e.key === 'RDATE' && !m.retyped) {
       return [e]
     }
     const line = e.lines.map((l, i) => (i === 0 ? l : l.slice(1))).join('')
@@ -407,14 +574,14 @@ const mappedExdates = (c: Component, m: Mapping): Component => ({
       .split(',')
       .flatMap((raw) => {
         const iso = isoOf(raw)
-        const at = iso === undefined ? undefined : m.place(excludedKey(iso, m.anchor, m.timeZone))
+        const at = iso === undefined || e.key === 'RDATE' ? undefined : m.place(excludedKey(iso, m.anchor, m.timeZone))
         if (at === 'gone') {
           return []
         }
-        return [at ? valueAt(raw, at.to, m.anchor, m.timeZone) : raw]
+        return [at ? placedValue(raw, at.to, m) : keptValue(raw, m)]
       })
     return values.length > 0
-      ? [{ key: e.key, lines: foldLine(`${lineHead(line)}:${values.join(',')}`).split(CRLF) }]
+      ? [{ key: e.key, lines: foldLine(`${keptHead(lineHead(line), m)}:${values.join(',')}`).split(CRLF) }]
       : []
   }),
 })
@@ -422,23 +589,39 @@ const mappedExdates = (c: Component, m: Mapping): Component => ({
 // An override from the open occurrence on, moved to its place in the moved
 // series: its RECURRENCE-ID, and its own start and due by as much. null when
 // the moved series ends before it, so it goes.
+// An override that does not move takes the moved series' type, if it changes.
 const mappedOverride = (o: Stored, m: Mapping): Component | null | undefined => {
   const at = m.place(Date.parse(o.todo.recurrenceId ?? ''))
   if (at === 'gone') {
     return null
   }
   if (!at) {
-    return
+    return m.retyped
+      ? withLine(o.component, 'RECURRENCE-ID', (l) => `${keptHead(lineHead(l), m)}:${keptValue(lineValue(l), m)}`)
+      : undefined
   }
   const wallBy = at.to - at.from
   const by = instantBy(m, at.from, at.to)
   let c = withLine(
     o.component,
     'RECURRENCE-ID',
-    (l) => `${lineHead(l)}:${valueAt(lineValue(l), at.to, m.anchor, m.timeZone)}`
+    (l) => `${keptHead(lineHead(l), m)}:${placedValue(lineValue(l), at.to, m)}`
   )
+  const retyped = m.retyped
   for (const name of ['DTSTART', 'DUE'] as const) {
-    c = withLine(c, name, (l) => `${lineHead(l)}:${shiftedValue(lineValue(l), wallBy, by)}`)
+    c = withLine(c, name, (l) => {
+      if (!retyped) {
+        return `${lineHead(l)}:${shiftedValue(lineValue(l), wallBy, by)}`
+      }
+      // A new type: a date or a new time of day moves by whole days, a
+      // floating time by as much as the occurrence; then it takes the type.
+      const days =
+        wallMs(new Date(at.to).toISOString().slice(0, 10)) - wallMs(new Date(at.from).toISOString().slice(0, 10))
+      const raw = lineValue(l)
+      const timeOnly = !retyped.allDay && (isoOf(raw) ?? '').length > 10
+      const shifted = timeOnly ? shiftedValue(raw, wallBy, by) : shiftedValue(raw, days, days)
+      return `${headIn(lineHead(l), retyped)}:${convertedValue(shifted, m.anchor, retyped, m.timeZone)}`
+    })
   }
   return c
 }
@@ -454,25 +637,84 @@ const openSlot = (master: Stored, step: OpenStep): Slot => {
   }
 }
 
+// The rule's occurrences from `fromWall` to its end, for a series starting at
+// `anchorWall`; at most MAX_MAPPED. ruleWalls leaves a UTC UNTIL to the
+// caller, which reads it as the walk in tasks.ts does: for a series of whole
+// days, as the date it is in the account's zone.
+const wallsToEnd = (
+  rule: string,
+  anchorWall: number,
+  fromWall: number,
+  anchor: TaskTime,
+  timeZone: string
+): number[] => {
+  const utc = splitUtcUntil(rule).until
+  let until = utc?.getTime() ?? Number.POSITIVE_INFINITY
+  if (utc && anchor.allDay) {
+    until = wallMs(toWallClockIso(utc, timeZone).slice(0, 10))
+  }
+  return ruleWalls(rule, anchorWall, fromWall).filter((w) => occurrenceKey(w, anchor, timeZone) <= until)
+}
+
+// The moved rule with its UNTIL moved to the last of as many occurrences as
+// the series had left, when it would have fewer up to the old one. Rule
+// occurrences are counted, skipped ones too, since they keep their place.
+// `endMoved`: the date it ends on now.
+const keptCount = (
+  rules: { from: string; to: string },
+  step: OpenStep,
+  to: { anchor: TaskTime; wall: number },
+  timeZone: string
+): { endMoved?: string; rule: string } => {
+  const unchanged = { rule: rules.to }
+  if (!UNTIL_RE.test(rules.to)) {
+    return unchanged
+  }
+  const left = wallsToEnd(rules.from, step.anchorWall, step.current.wall, step.anchor, timeZone).length
+  const after = wallsToEnd(rules.to, to.wall, to.wall, to.anchor, timeZone).length
+  if (left >= MAX_MAPPED || after >= left) {
+    return unchanged
+  }
+  const open = rules.to
+    .split(';')
+    .filter((part) => !UNTIL_PART_RE.test(part.trim()))
+    .join(';')
+  const last = ruleWalls(open, to.wall, to.wall)[left - 1]
+  if (last === undefined) {
+    return unchanged
+  }
+  const until = to.anchor.allDay
+    ? valueIn(to.anchor, last)
+    : `${icalWall(instantOf({ ...to.anchor, value: wallValue(last, to.anchor) }, timeZone))}Z`
+  return {
+    endMoved: new Date(last).toISOString().slice(0, 10),
+    rule: rules.to.replace(UNTIL_VALUE_RE, (_all, lead: string) => `${lead}${until}`),
+  }
+}
+
 // Each occurrence from the open one on, by its key, at its place in the new
 // series: the nth of the old rule becomes the nth of the new one.
-const mappingFor = (step: OpenStep, rules: { from: string; to: string }, toWall: number, timeZone: string): Mapping => {
+const mappingFor = (
+  step: OpenStep,
+  rules: { from: string; to: string },
+  to: { anchor: TaskTime; retyped: boolean; wall: number },
+  timeZone: string
+): Mapping => {
   const { anchor } = step
   const currentKey = occurrenceKey(step.current.wall, anchor, timeZone)
   const oldWalls = ruleWalls(rules.from, step.anchorWall, step.current.wall)
-  // ruleWalls leaves a UTC UNTIL to the caller, as the walk in tasks.ts does.
-  const until = splitUtcUntil(rules.to).until?.getTime() ?? Number.POSITIVE_INFINITY
-  const newWalls = ruleWalls(rules.to, toWall, toWall).filter((w) => occurrenceKey(w, anchor, timeZone) <= until)
+  const newWalls = wallsToEnd(rules.to, to.wall, to.wall, to.anchor, timeZone)
   return {
     anchor,
+    ...(to.retyped ? { retyped: to.anchor } : {}),
     place: (key) => {
       const i = oldWalls.findIndex((w) => occurrenceKey(w, anchor, timeZone) === key)
       const from = oldWalls[i]
       if (key < currentKey || from === undefined) {
         return
       }
-      const to = newWalls[i]
-      return to === undefined ? 'gone' : { from, to }
+      const moved = newWalls[i]
+      return moved === undefined ? 'gone' : { from, to: moved }
     },
     timeZone,
   }
@@ -554,6 +796,34 @@ const inSeriesZone = (due: TodoDue, series: TaskTime): TodoDue => {
   return series.value.endsWith('Z') ? { at: due.at, timeZone: UTC_TIME_ZONE } : due
 }
 
+// The rewritten rule with its bounds: a COUNT less the occurrences before the
+// open one, an UNTIL moved when fewer occurrences would be left (keptCount).
+const movedRule = (
+  rule: string,
+  rewritten: string,
+  step: OpenStep,
+  to: { anchor: TaskTime; wall: number },
+  timeZone: string
+): { endMoved?: string; rule: string } => {
+  const before = COUNT_RE.test(rule) ? ruleWalls(rule, step.anchorWall, step.anchorWall, step.current.wall).length : 0
+  return keptCount({ from: rule, to: before > 0 ? lowerCount(rewritten, before) : rewritten }, step, to, timeZone)
+}
+
+// The overrides after the move: each as moved, or as it was; dropped ones out.
+const remaining = (overrides: Stored[], mapped: Map<Component, Component | null>): Component[] =>
+  overrides.flatMap((o) => {
+    const moved = mapped.get(o.component)
+    return moved === null ? [] : [moved ?? o.component]
+  })
+
+// Whether the series turned from dates into times, or back.
+const formOf = (from: TaskTime, to: TaskTime): 'dates' | 'timed' | undefined => {
+  if (Boolean(from.allDay) === Boolean(to.allDay)) {
+    return
+  }
+  return to.allDay ? 'dates' : 'timed'
+}
+
 // `this-and-following`: the series moved from its open occurrence on.
 const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: UpdateParams, due: TodoDue): DueEdit => {
   const { timeZone } = p
@@ -574,25 +844,27 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
   const later = overrides.filter((o) => Date.parse(o.todo.recurrenceId ?? '') >= currentKey)
   const last = step.following === undefined
   const oldAnchor = { ...anchor, value: wallValue(step.current.wall, anchor) }
-  // Every RECURRENCE-ID, EXDATE, RDATE and UNTIL has the value type of the series' start.
-  const typed = UNTIL_RE.test(rule) || overrides.length > 0 || hasDates(master)
-  if (!sameForm(oldAnchor, newAnchor) && typed) {
+  // Every RECURRENCE-ID, EXDATE, RDATE and UNTIL has the value type of the
+  // series' start: a move that changes it writes them all anew.
+  const retyped = !sameForm(oldAnchor, newAnchor)
+  if (retyped && formBlocked(master, rule, newAnchor)) {
     return refusedAs('form', title, last)
   }
   const toWall = wallMs(newAnchor.value)
-  const rewritten = rewriteRule(rule, step.current.wall, toWall)
+  const rewritten = rewriteRule(retyped ? untilIn(rule, anchor, newAnchor, timeZone) : rule, step.current.wall, toWall)
   if ('refused' in rewritten) {
-    return refusedAs('rule', title, last)
+    return refusedAs('rule', title, last, rewritten.refused)
   }
-  const before = COUNT_RE.test(rule) ? ruleWalls(rule, step.anchorWall, step.anchorWall, step.current.wall).length : 0
-  const newRule = before > 0 ? lowerCount(rewritten.rule, before) : rewritten.rule
-  const mapping = mappingFor(step, { from: rule, to: newRule }, toWall, timeZone)
+  const to = { anchor: newAnchor, retyped, wall: toWall }
+  const kept = movedRule(rule, rewritten.rule, step, to, timeZone)
+  const newRule = kept.rule
+  const mapping = mappingFor(step, { from: rule, to: newRule }, to, timeZone)
   // Fixed-time alarms move by as much as the occurrence, each anchor read in its own zone.
   // The master's alarms belong to its own start, which can be before the open occurrence.
   const alarmBy =
     instantOf(newAnchor, timeZone) - instantOf({ ...anchor, value: wallValue(step.anchorWall, anchor) }, timeZone)
-  const masterBase = shiftedAlarms(mappedExdates(master.component, mapping), Number.isNaN(alarmBy) ? 0 : alarmBy)
-  const mapped = movedOverrides(later, mapping, step.current.override, {
+  const masterBase = shiftedAlarms(mappedDates(master.component, mapping), Number.isNaN(alarmBy) ? 0 : alarmBy)
+  const mapped = movedOverrides(retyped ? overrides : later, mapping, step.current.override, {
     due: line,
     ...(start ? { start: start.line } : {}),
   })
@@ -602,12 +874,18 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
     ...(start ? { DTSTART: start.line } : {}),
     RRULE: `${lineHead(rruleLine)}:${newRule}`,
   }
+  if (retyped && collides(masterBase, remaining(overrides, mapped))) {
+    return refusedAs('form', title, last)
+  }
   if (!opensAt({ cal, changes, master, masterBase, overrides: mapped, p }, toWall)) {
     return refusedAs(notOpenReason(overrides, occurrenceKey(toWall, newAnchor, timeZone), rule), title, last)
   }
+  const form = formOf(anchor, newAnchor)
   return {
     ...(absoluteAlerts(master.component).length > 0 ? { alertsMoved: true as const } : {}),
     changes,
+    ...(kept.endMoved ? { endMoved: kept.endMoved } : {}),
+    ...(form ? { form } : {}),
     master: masterBase,
     overrides: mapped,
     ...(written.vtimezone ? { vtimezone: written.vtimezone } : {}),
@@ -680,6 +958,76 @@ const planSplit = (cal: StoredCalendar, master: Stored, all: Stored[], p: Update
   }
 }
 
+// The wall clock (the anchor's) of the occurrence with key `key`.
+const wallOfKey = (key: number, anchor: TaskTime): number => {
+  if (anchor.tzid && isValidTimeZone(anchor.tzid)) {
+    return wallMs(toWallClockIso(new Date(key), anchor.tzid).slice(0, 19))
+  }
+  return key
+}
+
+// Whether the open occurrence is the series' last: no later open one in the
+// rule (skipped and ticked-off ones are over), and no added date (RDATE)
+// after it.
+const isLast = (master: Stored, step: OpenStep, timeZone: string): boolean => {
+  if (step.following) {
+    return false
+  }
+  const currentKey = occurrenceKey(step.current.wall, step.anchor, timeZone)
+  return listValues(master.component, 'RDATE').every(
+    (l) =>
+      !PERIOD_RE.test(l.head) &&
+      l.values.every((raw) => {
+        const iso = isoOf(raw)
+        return iso !== undefined && excludedKey(iso, step.anchor, timeZone) <= currentKey
+      })
+  )
+}
+
+// The master's own lines the one-off keeps (occurrenceTask leaves them out):
+// the open occurrence's override wins for its progress.
+const KEPT = ['UID', 'CREATED', 'SEQUENCE', 'DTSTAMP', 'LAST-MODIFIED']
+const PROGRESS = ['STATUS', 'PERCENT-COMPLETE']
+
+// The series' last occurrence moved: the task becomes a one-off at that
+// occurrence (its override's changes in, the series' rule and dates out), the
+// call's changes applied to it as to any one-off, and each occurrence an
+// override ticked off a completed record of its own (complete_tasks' form and
+// id), so it stays ticked off. Other overrides, of occurrences passed or
+// cancelled, go with the series.
+const planLast = (cal: StoredCalendar, master: Stored, all: Stored[], step: OpenStep, p: UpdateParams): UpdatePlan => {
+  const { now, timeZone } = p
+  const source = all.find((s) => s.todo === step.current.override) ?? master
+  const { dates, task } = occurrenceTask(master, source, step, 'open', timeZone)
+  const line = (name: string, from: Stored[]): string | null =>
+    from.map((s) => propertyLine(s.component, name)).find((l) => l !== undefined) ?? null
+  const kept = Object.fromEntries([
+    ...KEPT.map((name) => [name, line(name, [master])]),
+    ...PROGRESS.map((name) => [name, line(name, [source, master])]),
+  ])
+  const oneOff = withProperties(task, { ...dates, ...kept })
+  const others = cal.components.filter((c) => c.name !== 'VTODO')
+  const ical = serializeCalendar({ ...cal, components: [...others, oneOff] })
+  const { occurrences: _, ...changes } = p.changes
+  const plan = planUpdate({ changes, ical, now, timeZone, uid: p.uid })
+  if (plan.outcome.kind !== 'changed') {
+    return plan
+  }
+  const records = all
+    .filter((o) => o !== master && isDone(o.todo))
+    .map((o) => {
+      const key = Date.parse(o.todo.recurrenceId ?? '')
+      const date = occurrenceDate(key, step.anchor)
+      const at = { ...step, current: { date, override: o.todo, wall: wallOfKey(key, step.anchor) } }
+      return { ical: occurrenceCopy(cal, master, o, at, now, 'done', timeZone), id: `${master.todo.uid}#${date}` }
+    })
+  return {
+    ...plan,
+    outcome: { ...plan.outcome, oneOff: true },
+    ...(records.length > 0 ? { records } : {}),
+  }
+}
+
 // Why a change to a repeating task is refused before anything is planned.
 const repeatingGate = (changes: TaskChanges): RepeatingReason | undefined => {
   if (changes.due === undefined) {
@@ -719,6 +1067,13 @@ const repeatingPlan = (cal: StoredCalendar, master: Stored, all: Stored[], p: Up
     return
   }
   const reason = repeatingGate(p.changes)
+  if (p.changes.due && (reason === undefined || reason === 'which')) {
+    // The series' last occurrence moves whatever `occurrences` says.
+    const step = openStepOf(master, all, p)
+    if ('anchor' in step && isLast(master, step, p.timeZone)) {
+      return planLast(cal, master, all, step, p)
+    }
+  }
   if (reason) {
     return { outcome: { kind: 'repeating-due', reason, title: master.todo.title } }
   }
@@ -771,6 +1126,8 @@ export const planUpdate = (p: UpdateParams): UpdatePlan => {
       kind: 'changed',
       title,
       ...(due.alertsMoved && alarm === undefined ? { alertsMoved: true as const } : {}),
+      ...(due.endMoved ? { endMoved: due.endMoved } : {}),
+      ...(due.form ? { form: due.form } : {}),
     },
     update: serializeCalendar(out),
   }

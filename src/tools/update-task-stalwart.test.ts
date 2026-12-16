@@ -2,7 +2,9 @@
 // this proves Stalwart takes the patched object under its ETag and moves it to
 // another list, and hands it back the way list_tasks reads it: the new due
 // date and priority, the due date and alert removed, the task in the list it
-// was moved to, and every line another app wrote kept.
+// was moved to, every line another app wrote kept, a whole-day series turned
+// into one at a time of day, and a series' last occurrence turned into a
+// one-off with its occurrence ticked off as a record of its own.
 //
 // The check that Apple Reminders and Tasks.org show this shape is this
 // round-trip: no task app runs here.
@@ -62,6 +64,8 @@ live('update_task against live Stalwart', () => {
   const dentist = `dentist-${run}`
   const plants = `plants-${run}`
   const sync = `sync-${run}`
+  const review = `review-${run}`
+  const herbs = `herbs-${run}`
 
   const noJmap = {
     getSession: () => Promise.reject(new Error('unused')),
@@ -172,6 +176,44 @@ live('update_task against live Stalwart', () => {
       ),
       token: TOKEN,
     })
+    // Whole days on Thursdays to 4 March, New Year's Eve skipped.
+    await putEvent(cfg, {
+      calendarUrl,
+      ical: calendar(
+        'BEGIN:VTODO',
+        `UID:${review}`,
+        'DTSTAMP:20261201T080000Z',
+        'SUMMARY:Weekly review',
+        'DTSTART;VALUE=DATE:20261217',
+        'DUE;VALUE=DATE:20261217',
+        'RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20270304',
+        'EXDATE;VALUE=DATE:20261231',
+        'END:VTODO'
+      ),
+      token: TOKEN,
+    })
+    // Saturdays to 19 December, the 12th ticked off: the 19th is the last.
+    await putEvent(cfg, {
+      calendarUrl,
+      ical: calendar(
+        'BEGIN:VTODO',
+        `UID:${herbs}`,
+        'DTSTAMP:20261201T080000Z',
+        'SUMMARY:Water the herbs',
+        'DTSTART;VALUE=DATE:20261212',
+        'DUE;VALUE=DATE:20261212',
+        'RRULE:FREQ=WEEKLY;BYDAY=SA;UNTIL=20261219',
+        'END:VTODO',
+        'BEGIN:VTODO',
+        `UID:${herbs}`,
+        'DTSTAMP:20261212T100000Z',
+        'RECURRENCE-ID;VALUE=DATE:20261212',
+        'STATUS:COMPLETED',
+        'COMPLETED:20261212T100000Z',
+        'END:VTODO'
+      ),
+      token: TOKEN,
+    })
   })
 
   afterAll(async () => {
@@ -248,11 +290,38 @@ live('update_task against live Stalwart', () => {
     const text = await update({ due: '2026-12-28', id: `${sync}#2026-12-24`, occurrences: 'this-and-following' })
     expect(text).toContain(`id: ${sync}#2026-12-28`)
     const data = await stored(calendarUrl, sync)
-    expect(data).toContain('RRULE:FREQ=WEEKLY;UNTIL=20270131;BYDAY=MO')
+    // Five Mondays fit before the end, where six Thursdays were left: the end moves to the sixth.
+    expect(text).toContain('repeats until: 2027-02-01')
+    expect(data).toContain('RRULE:FREQ=WEEKLY;UNTIL=20270201;BYDAY=MO')
     expect(data).toContain('EXDATE;VALUE=DATE:20270111')
     expect(data).toContain('RECURRENCE-ID;VALUE=DATE:20270118')
     expect(parseTodos(data).find((t) => t.recurrenceId)?.due).toBe('2027-01-18')
     expect(await list()).toContain(`id: ${sync}#2026-12-28`)
+  })
+
+  test('whole days become Mondays at 9, the end and the skipped one in the new type', async () => {
+    const text = await update({
+      due: '2026-12-21T09:00:00',
+      id: `${review}#2026-12-17`,
+      occurrences: 'this-and-following',
+    })
+    expect(text).toContain('repeats: now at a time of day')
+    const data = await stored(calendarUrl, review)
+    expect(parseTodos(data)[0]).toMatchObject({ due: '2026-12-21T09:00:00', dueTzid: ZONE })
+    expect(data).toContain('UNTIL=20270308T080000Z')
+    expect(data).toContain('EXDATE;TZID=Europe/Berlin:20270104T090000')
+    expect(await list()).toContain(`id: ${review}#2026-12-21`)
+  })
+
+  test('the last occurrence becomes a one-off without occurrences, the one ticked off a record', async () => {
+    const text = await update({ due: '2026-12-21', id: `${herbs}#2026-12-19` })
+    expect(text).toContain('so the task no longer repeats')
+    const [task, ...rest] = parseTodos(await stored(calendarUrl, herbs))
+    expect(rest).toEqual([])
+    expect(task).toMatchObject({ due: '2026-12-21' })
+    expect(task?.recurrence).toBeUndefined()
+    expect(parseTodos(await stored(calendarUrl, `${herbs}#2026-12-12`))[0]).toMatchObject({ status: 'COMPLETED' })
+    expect(await list()).toMatch(new RegExp(`id: ${herbs}$`, 'mu'))
   })
 
   test('a list that does not exist names the task lists', async () => {

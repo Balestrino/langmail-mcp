@@ -178,21 +178,19 @@ const COPY_DROPS = [
   'SEQUENCE',
 ]
 
-// A copy of the open occurrence as a task of its own: the master's lines, with
-// the override's in their place when another app changed that occurrence, at
-// the occurrence's dates. Its own RELATED-TO lines (a subtask's parent) stay,
-// and a SIBLING one links it to the series. complete_tasks writes it completed
-// and without alarms; update_task's `occurrences: "this"` writes it open, with
-// the occurrence's alarms (fixed-time ones moved to the occurrence).
-export const occurrenceCopy = (
-  cal: StoredCalendar,
+// The open occurrence as one task: the master's lines, with the override's in
+// their place when another app changed that occurrence, at the occurrence's
+// dates (`dates`, the lines to set), without the series' and the record's own
+// properties (COPY_DROPS).
+// Done, it has no alarms; open, it keeps the occurrence's (fixed-time ones
+// moved to it).
+export const occurrenceTask = (
   master: Stored,
   source: Stored,
   step: OpenStep,
-  now: Date,
   state: TaskState,
   timeZone: string
-): string => {
+): { dates: Record<'DTSTART' | 'DUE', string | null>; task: Component } => {
   const times = occurrenceTimes(master.todo, step, step.current.wall)
   const own = (name: 'DTSTART' | 'DUE', value: string | undefined): string | null => {
     const line = propertyLine(source.component, name)
@@ -218,25 +216,49 @@ export const occurrenceCopy = (
   const properties = [
     ...fromMaster.entries.filter((e) => !(overridden.has(e.key) || e.key.startsWith('BEGIN:'))),
     ...fromOverride.filter((e) => !e.key.startsWith('BEGIN:')),
-    { key: 'RELATED-TO', lines: [`RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`] },
   ]
   const alarms = [
     ...fromMaster.entries.filter((e) => e.key.startsWith('BEGIN:')),
     ...fromOverride.filter((e) => e.key.startsWith('BEGIN:')),
   ]
-  const base = { ...fromMaster, entries: [...properties, ...alarms] }
+  return {
+    dates: { DTSTART: own('DTSTART', times.start), DUE: own('DUE', times.due) },
+    task: { ...fromMaster, entries: [...properties, ...alarms] },
+  }
+}
+
+// A copy of the open occurrence as a task of its own (occurrenceTask). Its own
+// RELATED-TO lines (a subtask's parent) stay, and a SIBLING one links it to the
+// series. complete_tasks writes it completed and without alarms; update_task's
+// `occurrences: "this"` writes it open, with the occurrence's alarms. A copy of
+// an occurrence another app ticked off already keeps when that was.
+export const occurrenceCopy = (
+  cal: StoredCalendar,
+  master: Stored,
+  source: Stored,
+  step: OpenStep,
+  now: Date,
+  state: TaskState,
+  timeZone: string
+): string => {
+  const { dates, task } = occurrenceTask(master, source, step, state, timeZone)
+  const firstAlarm = task.entries.findIndex((e) => e.key.startsWith('BEGIN:'))
+  const at = firstAlarm === -1 ? task.entries.length : firstAlarm
+  const sibling = { key: 'RELATED-TO', lines: [`RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`] }
+  const base = { ...task, entries: [...task.entries.slice(0, at), sibling, ...task.entries.slice(at)] }
+  const completed = (source !== master && propertyLine(source.component, 'COMPLETED')) || `COMPLETED:${utcStamp(now)}`
   const status: Record<string, string> =
     state === 'done'
       ? {
           STATUS: 'STATUS:COMPLETED',
-          COMPLETED: `COMPLETED:${utcStamp(now)}`,
+          COMPLETED: completed,
           'PERCENT-COMPLETE': 'PERCENT-COMPLETE:100',
         }
       : { STATUS: 'STATUS:NEEDS-ACTION' }
   const copy = withProperties(base, {
     UID: `UID:${master.todo.uid}#${step.current.date}`,
-    DTSTART: own('DTSTART', times.start),
-    DUE: own('DUE', times.due),
+    DTSTART: dates.DTSTART,
+    DUE: dates.DUE,
     CREATED: `CREATED:${utcStamp(now)}`,
     DTSTAMP: `DTSTAMP:${utcStamp(now)}`,
     'LAST-MODIFIED': `LAST-MODIFIED:${utcStamp(now)}`,
