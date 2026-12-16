@@ -19,9 +19,13 @@ import {
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
+  type BookingSlotsQuery,
+  type BookingStatus,
   type BookingStatusChange,
   type BookingsFilter,
   type BookingsResult,
+  type BookingUpdate,
+  type BookingUpdateOutcome,
   bearerAuthorization,
   bookingAvailable,
   bookingPagesCreate,
@@ -31,9 +35,11 @@ import {
   bookingProfileEnable,
   bookingProfileGet,
   bookingScheduleUpdate,
+  bookingSlotsQuery,
   bookingsGet,
   bookingsQuery,
   bookingsSetStatus,
+  bookingUpdate,
   type JmapLive,
   WEEKDAYS,
   type WeeklyHours,
@@ -50,8 +56,13 @@ export interface BookingDeps {
   profile: (token: string) => Promise<BookingProfileRecord>
   // Stalwart emails the booker on each change.
   setStatus: (token: string, changes: BookingStatusChange[]) => Promise<BookingSetResult>
+  // The free start times a page offers (jmap/booking.ts).
+  slots: (token: string, query: BookingSlotsQuery) => Promise<string[]>
   // The account's time zone, or null for UTC.
   timeZone: (token: string) => Promise<string | null>
+  // Moves a booking or asks its booker for another time; Stalwart emails the
+  // booker.
+  update: (token: string, id: string, update: BookingUpdate) => Promise<BookingUpdateOutcome>
   updatePages: (token: string, request: BookingPagesUpdate) => Promise<BookingPagesCreateResult>
   // Replaces the weekly hours (and the zone, when given) of a schedule on
   // the profile; its date overrides and time off stay.
@@ -72,6 +83,8 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
     get: async (token, ids) => bookingsGet(await call(token), ids),
     pages: async (token) => bookingPagesGet(await call(token)),
     setStatus: async (token, changes) => bookingsSetStatus(await call(token), changes),
+    slots: async (token, query) => bookingSlotsQuery(await call(token), query),
+    update: async (token, id, update) => bookingUpdate(await call(token), id, update),
     timeZone: resolveTimeZone,
     updatePages: async (token, request) => bookingPagesUpdate(await call(token), request),
     updateSchedule: async (token, change) => bookingScheduleUpdate(await call(token), change),
@@ -90,6 +103,33 @@ export const STATUS_WORDS: Record<string, string> = {
 }
 
 export const statusWords = (status: string): string => STATUS_WORDS[status] ?? status
+
+// The active booking an event was made by: its id and booker.
+export interface EventBooking {
+  bookerName: string
+  id: string
+}
+
+const ACTIVE: BookingStatus[] = ['confirmed', 'awaitingApproval', 'rescheduleRequested']
+
+// The active booking (confirmed, waiting for approval, reschedule requested)
+// behind an event uid, for the event writers that refuse a booked meeting. A
+// booking whose meeting is over stays confirmed, and its event is the user's
+// to change: the booking tools refuse a past booking. A failed lookup lets the
+// write go ahead rather than blocking every event.
+export const activeBookingLookup =
+  (booking: BookingDeps, tool: string) =>
+  async (token: string, uid: string): Promise<EventBooking | null> => {
+    try {
+      const { bookings } = await booking.bookings(token, { status: ACTIVE })
+      const now = Date.now()
+      const found = bookings.find((b) => b.eventUid === uid && new Date(b.end).getTime() > now)
+      return found ? { bookerName: found.bookerName, id: found.id } : null
+    } catch (err) {
+      logger.warn({ err, tool }, 'booking lookup for an event write failed; writing without it')
+      return null
+    }
+  }
 
 export type BookingAvailability = (token: string) => Promise<boolean>
 

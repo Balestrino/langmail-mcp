@@ -47,11 +47,9 @@ import { spliceOccurrenceCancellation } from '../caldav/occurrence.ts'
 import { isSeriesOccurrence, resolveRecurrenceId, seriesTimeZone } from '../caldav/recurrence.ts'
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { parseEvents } from '../ical/index.ts'
-import { type BookingStatus } from '../jmap/index.ts'
-import { logger } from '../logger/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
-import { type BookingDeps } from './booking-common.ts'
+import { activeBookingLookup, type BookingDeps, type EventBooking } from './booking-common.ts'
 import { eventCalendarUrlField, eventUidField } from './create-calendar-event.ts'
 import { hasOtherPeople, meetingRefusal } from './personal-event.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
@@ -89,12 +87,6 @@ export const deletePersonalEventInput = z.strictObject({
       'stay. Omit to delete the whole event (for a recurring event, the entire series).'
   ),
 })
-
-// The active booking an event was made by: its id and booker.
-export interface EventBooking {
-  bookerName: string
-  id: string
-}
 
 export interface DeleteCalendarEventDeps {
   // The active booking (confirmed, waiting for approval, reschedule
@@ -253,25 +245,10 @@ export const makeLiveDeps = (cfg: CalDavConfig): DeleteCalendarEventDeps => ({
   updateEvent: (params) => updateEvent(cfg, params),
 })
 
-const ACTIVE: BookingStatus[] = ['confirmed', 'awaitingApproval', 'rescheduleRequested']
-
 // The deps with the booking lookup the refusal above needs.
 export const withActiveBookings = (deps: DeleteCalendarEventDeps, booking: BookingDeps): DeleteCalendarEventDeps => ({
   ...deps,
-  // A booking whose meeting is over stays confirmed, and its event is the
-  // user's to delete: decline_or_cancel_bookings refuses a past booking. A
-  // failed lookup lets the delete go ahead rather than blocking every event.
-  activeBooking: async (token, uid) => {
-    try {
-      const { bookings } = await booking.bookings(token, { status: ACTIVE })
-      const now = Date.now()
-      const found = bookings.find((b) => b.eventUid === uid && new Date(b.end).getTime() > now)
-      return found ? { bookerName: found.bookerName, id: found.id } : null
-    } catch (err) {
-      logger.warn({ err }, 'booking lookup for delete_calendar_event failed; deleting without it')
-      return null
-    }
-  },
+  activeBooking: activeBookingLookup(booking, 'delete_calendar_event'),
 })
 
 // --- MCP registration ----------------------------------------------------

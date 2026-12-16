@@ -292,6 +292,9 @@ mail app.
 | `list_bookings` | Yes | `read-only` |
 | `approve_bookings` | No | `everything` |
 | `decline_or_cancel_bookings` | No | `everything` |
+| `find_booking_times` | Yes | `read-only` |
+| `move_booking` | No | `everything` |
+| `ask_booker_to_reschedule` | No | `everything` |
 | `create_booking_pages` | No | `no-send` |
 | `update_booking_pages` | No | `no-send` |
 | `update_booking_schedule` | No | `no-send` |

@@ -36,6 +36,7 @@ import { makeSaveToFolder, type SharedFolder } from '../shared-folder/save.ts'
 import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
 import { registerApproveBookings } from '../tools/approve-bookings.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
+import { registerAskBookerToReschedule } from '../tools/ask-booker-to-reschedule.ts'
 import { type BookingAvailability, makeLiveDeps as makeBookingDeps } from '../tools/booking-common.ts'
 import { makeLiveCalendarSharingDeps } from '../tools/calendar-share-common.ts'
 import { registerCheckDomain } from '../tools/check-domain.ts'
@@ -72,6 +73,7 @@ import { makeLiveDeps as makeDownloadEmailDeps, registerDownloadEmail } from '..
 import { registerDownloadFiles } from '../tools/download-files.ts'
 import { makeLiveDeps as makeDraftDeps } from '../tools/draft-common.ts'
 import { makeLiveDeps as makeFileEmailsDeps } from '../tools/file-emails-common.ts'
+import { registerFindBookingTimes } from '../tools/find-booking-times.ts'
 import { registerForwardMessage } from '../tools/forward-message.ts'
 import { registerGetDraft } from '../tools/get-draft.ts'
 import { makeLiveDeps as makeGetEmailDeps, registerGetEmail } from '../tools/get-email.ts'
@@ -92,6 +94,7 @@ import { registerListUpcomingBirthdays } from '../tools/list-upcoming-birthdays.
 import { type MailRuleToolDeps } from '../tools/mail-rule-common.ts'
 import { registerMarkEmails } from '../tools/mark-emails.ts'
 import { registerMergeContacts } from '../tools/merge-contacts.ts'
+import { registerMoveBooking } from '../tools/move-booking.ts'
 import {
   makeLiveDeps as makeMoveCalendarEventsDeps,
   registerMoveCalendarEvents,
@@ -122,6 +125,7 @@ import { makeLiveDeps as makeUpdateCalendarDeps, registerUpdateCalendar } from '
 import {
   makeLiveDeps as makeUpdateCalendarEventDeps,
   registerUpdateCalendarEvent,
+  withBookedMeetings,
 } from '../tools/update-calendar-event.ts'
 import { registerUpdateContact } from '../tools/update-contact.ts'
 import { registerUpdateDraft } from '../tools/update-draft.ts'
@@ -247,6 +251,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const collectAttendees = selfHosted ? undefined : makeAttendeeWriteThrough(jmapLive)
   const createCalendarEventDeps = makeCreateCalendarEventDeps(caldavCfg, resolveTimeZone, collectAttendees)
   const updateCalendarEventDeps = makeUpdateCalendarEventDeps(caldavCfg, resolveTimeZone, collectAttendees)
+  const updateCalendarEventWithBookings = withBookedMeetings(updateCalendarEventDeps, bookingDeps)
   const deleteCalendarEventDeps = makeDeleteCalendarEventDeps(caldavCfg)
   const deleteCalendarEventWithBookings = withActiveBookings(deleteCalendarEventDeps, bookingDeps)
   const moveCalendarEventsDeps = makeMoveCalendarEventsDeps(caldavCfg)
@@ -382,13 +387,22 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerListBookings(server, bookingDeps, () => ctx.token)
       registerApproveBookings(server, bookingDeps, () => ctx.token)
       registerDeclineOrCancelBookings(server, bookingDeps, () => ctx.token)
+      registerFindBookingTimes(server, bookingDeps, () => ctx.token)
+      registerMoveBooking(server, bookingDeps, () => ctx.token)
+      registerAskBookerToReschedule(server, bookingDeps, () => ctx.token)
       registerCreateBookingPages(server, bookingDeps, () => ctx.token)
       registerUpdateBookingPages(server, bookingDeps, () => ctx.token)
       registerUpdateBookingSchedule(server, bookingDeps, () => ctx.token)
       registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
-    registerUpdateCalendarEvent(server, updateCalendarEventDeps, () => ctx.token, ctx.access, mode)
+    registerUpdateCalendarEvent(
+      server,
+      ctx.booking ? updateCalendarEventWithBookings : updateCalendarEventDeps,
+      () => ctx.token,
+      ctx.access,
+      mode
+    )
     registerDeleteCalendarEvent(
       server,
       ctx.booking ? deleteCalendarEventWithBookings : deleteCalendarEventDeps,

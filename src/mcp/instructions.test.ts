@@ -238,10 +238,10 @@ describe('server instructions per access level', () => {
       buildInstructions({ booking: true, domains: true, level: 'everything', mode: 'hosted', sharing: true })
     )
     expect(await sentInstructions('booking')).toContain(
-      'cancelling bookings (approve_bookings, decline_or_cancel_bookings)'
+      'cancelling bookings (approve_bookings, move_booking, ask_booker_to_reschedule, decline_or_cancel_bookings)'
     )
     expect(await sentInstructions('on')).not.toContain('booking')
-    expect(await sentInstructions('booking', 'no-send')).toContain('answering or cancelling bookings')
+    expect(await sentInstructions('booking', 'no-send')).toContain('answering, moving or cancelling bookings')
     expect(await sentInstructions('on', 'no-send')).not.toContain('booking')
   })
 

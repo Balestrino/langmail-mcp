@@ -2512,3 +2512,51 @@ describe('registerUpdateCalendarEvent per level', () => {
     expect(cap.updated).toHaveLength(1)
   })
 })
+
+describe('updateCalendarEvent — a booked meeting', () => {
+  const booked = (cap: Captured, lookups: string[] = []) => ({
+    ...makeDeps(account(), storedEvent(), cap),
+    activeBooking: (_token: string, uid: string) => {
+      lookups.push(uid)
+      return Promise.resolve({ bookerName: 'Anna Example', id: 'bk1' })
+    },
+  })
+
+  test('refuses a new time, changes nothing and names move_booking', async () => {
+    for (const change of [{ start: '2026-06-17T10:00:00Z' }, { end: '2026-06-16T11:00:00Z' }, { recurrence: 'none' }]) {
+      const cap = captured()
+      const result = await updateCalendarEvent(booked(cap), {
+        args: { uid: UID, ...change } as UpdateCalendarEventArgs,
+        token: 'tok',
+      })
+      expect(result.isError).toBe(true)
+      const txt = result.content[0]?.text ?? ''
+      expect(txt).toContain('Anna Example booked through the user’s booking page (booking bk1)')
+      expect(txt).toContain('Nothing was changed.')
+      expect(txt).toContain('move_booking')
+      expect(cap.updated).toHaveLength(0)
+    }
+  })
+
+  test('lets other edits through without looking the booking up', async () => {
+    const cap = captured()
+    const lookups: string[] = []
+    const result = await updateCalendarEvent(booked(cap, lookups), {
+      args: { description: 'Agenda: pricing', uid: UID },
+      token: 'tok',
+    })
+    expect(result.isError).toBeUndefined()
+    expect(cap.updated).toHaveLength(1)
+    expect(lookups).toEqual([])
+  })
+
+  test('moves an event that is no active booking', async () => {
+    const cap = captured()
+    const result = await updateCalendarEvent(
+      { ...makeDeps(account(), storedEvent(), cap), activeBooking: () => Promise.resolve(null) },
+      { args: { start: '2026-06-17T10:00:00Z', uid: UID }, token: 'tok' }
+    )
+    expect(result.isError).toBeUndefined()
+    expect(cap.updated).toHaveLength(1)
+  })
+})

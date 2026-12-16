@@ -135,6 +135,9 @@ export interface SeedBooking {
   name: string
   note?: string
   start: Date
+  // The booker's zone, which the booked meeting is stored in; Europe/Berlin
+  // when left out.
+  timeZone?: string
 }
 
 // Books a slot as a visitor; returns the status Stalwart gave it.
@@ -166,7 +169,7 @@ export const bookAsVisitor = async (
     name: booking.name,
     note: booking.note ?? null,
     replaces: null,
-    timeZone: 'Europe/Berlin',
+    timeZone: booking.timeZone ?? 'Europe/Berlin',
   })
   return String(booked.status)
 }

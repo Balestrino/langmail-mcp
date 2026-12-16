@@ -71,6 +71,7 @@ import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { type ParsedAttendee, type ParsedEvent, parseEvents } from '../ical/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_WRITE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
+import { activeBookingLookup, type BookingDeps, type EventBooking } from './booking-common.ts'
 import { type AttendeeWriteThrough } from './contact-write-through.ts'
 import { createCalendarEventInput, eventCalendarUrlField, eventUidField } from './create-calendar-event.ts'
 import { hasOtherPeople, meetingRefusal } from './personal-event.ts'
@@ -193,6 +194,10 @@ export const mergeAttendees = (base: string[], added: string[], removed: string[
 }
 
 export interface UpdateCalendarEventDeps {
+  // The active booking behind an event uid (booking-common.ts); only when the
+  // server has booking (mcp/handler.ts). A booked meeting's time moves with
+  // move_booking, which checks the page and keeps the booking in step.
+  activeBooking?: (token: string, uid: string) => Promise<EventBooking | null>
   // Upserts the effective attendees into the collected address book after a
   // successful whole-event update (never throws — see contact-write-through.ts).
   collectAttendees?: AttendeeWriteThrough
@@ -1134,6 +1139,25 @@ const loadEvent = async (
   return { existing, ok: true, organizer: account.organizer, stored }
 }
 
+// Changing a booked meeting's time here would leave the booking at the old
+// time, unchecked against the page, with the booker's manage link stale.
+// Other edits (a note, a reminder) stay allowed.
+const bookedMeetingRefusal = async (
+  deps: UpdateCalendarEventDeps,
+  { args, narrowed, token }: UpdateCalendarEventContext
+): Promise<ToolResult | null> => {
+  const movesTime = args.start !== undefined || args.end !== undefined || args.recurrence !== undefined
+  const booking = movesTime && !narrowed ? await deps.activeBooking?.(token, args.uid) : null
+  if (!booking) {
+    return null
+  }
+  return errorResult(
+    `Event ${args.uid} is the meeting ${booking.bookerName || 'someone'} booked through the user’s booking page ` +
+      `(booking ${booking.id}). Nothing was changed. To change its time, use move_booking with that id, or ` +
+      'ask_booker_to_reschedule to let them pick: both check the page’s free times and tell the booker.'
+  )
+}
+
 export const updateCalendarEvent = async (
   deps: UpdateCalendarEventDeps,
   ctx: UpdateCalendarEventContext
@@ -1151,6 +1175,10 @@ export const updateCalendarEvent = async (
   const loaded = await loadEvent(deps, ctx)
   if (!loaded.ok) {
     return loaded.result
+  }
+  const booked = await bookedMeetingRefusal(deps, ctx)
+  if (booked) {
+    return booked
   }
   const { existing, organizer, stored } = loaded
   const storedMaster = stored.find((e) => e.recurrence !== undefined) ?? stored[0]
@@ -1262,6 +1290,12 @@ export const makeLiveDeps = (
   ...(collectAttendees ? { collectAttendees } : {}),
 })
 
+// The deps with the booking lookup the refusal above needs.
+export const withBookedMeetings = (deps: UpdateCalendarEventDeps, booking: BookingDeps): UpdateCalendarEventDeps => ({
+  ...deps,
+  activeBooking: activeBookingLookup(booking, TOOL_NAME),
+})
+
 // --- MCP registration ----------------------------------------------------
 
 export const registerUpdateCalendarEvent = (
@@ -1320,7 +1354,11 @@ export const registerUpdateCalendarEvent = (
         'a calendar itself, use update_calendar. To put an event on a different calendar, use ' +
         'move_calendar_events. Returns a confirmation and who was notified. To answer an invitation someone ' +
         'else sent, use respond_to_event. A task in the user’s task or reminders app is not an event: ' +
-        'change it with update_task.',
+        'change it with update_task.' +
+        (deps.activeBooking
+          ? ' A meeting someone booked through the user’s booking page moves with move_booking; this tool ' +
+            'refuses to change its time.'
+          : ''),
       inputSchema: updateCalendarEventInput,
       title: 'Update calendar event',
     },

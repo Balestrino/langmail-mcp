@@ -1,0 +1,61 @@
+---
+title: "move_booking"
+description: "Move a booking to a new time that is free on its booking page; the booker gets an email with the new time."
+keywords: ["move_booking", "reschedule booking", "move booking", "change booking time", "booking page", "booker", "mcp tool"]
+---
+
+Moves a booking someone made through the user's booking page to a new start, so "move Anna's intro to Friday at 10" is one call. The booking keeps its length.
+
+The new time is checked against the page's free times first: its hours, minimum notice, buffers, daily, weekly and monthly limits, and the other bookings, with the booking's own time counted as free. When the time is free, the meeting moves on the calendar, the booking record moves with it, and the mail server emails the booker the new time, with the user's note if one is given. When it is not free, nothing changes and nothing is sent: the result names the free times nearby, from a day before to two days after, so the agent can offer them without another lookup.
+
+It takes the booking ids [`list_bookings`](/reference/mcp/list-bookings) prints, or that [`list_calendar_events`](/reference/mcp/list-calendar-events) prints on a booked meeting. To let the booker pick a new time instead, use [`ask_booker_to_reschedule`](/reference/mcp/ask-booker-to-reschedule); to see the free times first, [`find_booking_times`](/reference/mcp/find-booking-times). A booked meeting's time does not move with [`update_calendar_event`](/reference/mcp/update-calendar-event), which refuses it: that would leave the booking at the old time, unchecked against the page.
+
+The tool is offered only when the mail server has booking pages for the account (Stalwart 1.3 or later, with booking turned on), and only at the access level Everything. It is annotated as outward and destructive (`openWorldHint: true`, `destructiveHint: true`): the email to the booker cannot be recalled. The agent confirms the booking and the new time with the user first, unless the user already asked for exactly that.
+
+## Parameters
+
+<ParamField body="booking" type="string" required>
+  The booking's id, as `list_bookings` prints it, or as `list_calendar_events` prints it on a booked meeting.
+</ParamField>
+
+<ParamField body="start" type="string" required>
+  The new start, ISO 8601 with seconds, such as `2026-06-19T10:00:00`. Without an offset it is read in the user's time zone; with one (`Z`, `+02:00`) as that instant. The end follows from the booking's length.
+</ParamField>
+
+<ParamField body="message" type="string">
+  A note to the booker, up to 1000 characters, sent with the new time. Without it, no note is sent.
+</ParamField>
+
+## Example
+
+```json Call
+{ "booking": "jtm19u9uabqa", "start": "2026-06-19T10:00:00", "message": "Sorry, something came up" }
+```
+
+```text Result
+Moved booking jtm19u9uabqa (Anna Example <anna@example.org>, Intro call) from Tue, 16 Jun 2026, 11:00 Europe/Berlin (2026-06-16T09:00:00Z) to Fri, 19 Jun 2026, 10:00 Europe/Berlin (2026-06-19T08:00:00Z). The meeting moved on the calendar and Anna Example gets an email with the new time and the note.
+```
+
+A time that is not free:
+
+```text Result
+Fri, 19 Jun 2026, 10:00 Europe/Berlin (2026-06-19T08:00:00Z) is not free on Intro call. Nothing was changed or sent.
+Free times nearby (Europe/Berlin):
+- Fri, 19 Jun 2026 (2026-06-19): 08:30, 09:00, 11:00, 11:30, 12:00
+```
+
+The nearby list holds the ten free starts closest to the asked time. A booking waiting for the user's approval can be moved too, and still waits afterwards. A booking whose booker was asked to reschedule is confirmed again at the new time.
+
+## Errors
+
+Each error changes nothing and sends nothing.
+
+- `No booking with id <id>. …` — use `list_bookings` for current ids.
+- `Booking <id> (…) is cancelled, so it cannot be moved.` — likewise declined, expired, or waiting for the booker to confirm their email address.
+- `Booking <id> (…) is over, so it cannot be moved.`
+- `… is in the past.` or `… is not free on <page>.` — with the free times nearby, or a pointer to `find_booking_times` when there are none.
+- `The booking page <page> does not offer <n>-minute meetings …` — the page no longer offers the booking's length, so its free times cannot be checked.
+- `… was made through a booking page that no longer exists …`
+- `The server refused to move booking <id> (…).`
+
+A start equal to the booking's current one is not an error: the result says it already starts then, and nothing is sent.

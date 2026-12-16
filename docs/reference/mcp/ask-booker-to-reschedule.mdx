@@ -1,0 +1,55 @@
+---
+title: "ask_booker_to_reschedule"
+description: "Ask the person who booked a meeting to pick a new time, proposing up to 10 free times on the booking page."
+keywords: ["ask_booker_to_reschedule", "reschedule request", "pick another time", "suggest times", "booking page", "booker", "mcp tool"]
+---
+
+Asks the person who booked a meeting through the user's booking page to pick a new time, so "ask Ben to pick another time" and "suggest a few times next week" are one call. The booking is marked as reschedule requested, and the mail server emails the booker a link to choose a time, with the proposed times and the user's note. The meeting keeps its time on the calendar until the booker chooses.
+
+Up to 10 start times can be proposed, or none, to let the booker pick any free time on the page. Every proposed time is checked against the page's free times first, with the booking's own time counted as free. The request is one email, so if any proposed time is not free, nothing is sent: the result names the free times near each one, to propose instead. [`find_booking_times`](/reference/mcp/find-booking-times) lists the free times before proposing.
+
+It takes the booking ids [`list_bookings`](/reference/mcp/list-bookings) prints, or that [`list_calendar_events`](/reference/mcp/list-calendar-events) prints on a booked meeting. To move the booking to a time yourself, use [`move_booking`](/reference/mcp/move-booking); to cancel it, [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings).
+
+The tool is offered only when the mail server has booking pages for the account (Stalwart 1.3 or later, with booking turned on), and only at the access level Everything. It is annotated as outward and destructive (`openWorldHint: true`, `destructiveHint: true`): the email cannot be recalled, and the booking leaves its confirmed state. The agent confirms the booking and the proposed times with the user first, unless the user already asked for exactly that.
+
+## Parameters
+
+<ParamField body="booking" type="string" required>
+  The booking's id, as `list_bookings` prints it, or as `list_calendar_events` prints it on a booked meeting.
+</ParamField>
+
+<ParamField body="suggested_times" type="string[]">
+  Start times to propose, 0 to 10, each ISO 8601 with seconds, such as `2026-06-22T10:00:00`. Without an offset a time is read in the user's time zone; with one (`Z`, `+02:00`) as that instant. Each must be free on the booking's page for the booking's length. Duplicates are collapsed. Without it, the booker picks any free time.
+</ParamField>
+
+<ParamField body="message" type="string">
+  A note to the booker, up to 1000 characters. Without it, no note is sent.
+</ParamField>
+
+## Example
+
+```json Call
+{
+  "booking": "jtm193ywacaa",
+  "suggested_times": ["2026-06-22T10:00:00", "2026-06-23T14:00:00"],
+  "message": "Something came up on Thursday, sorry"
+}
+```
+
+```text Result
+Asked Ben Example <ben@example.org> to pick a new time for booking jtm193ywacaa (Office hours, Thu, 18 Jun 2026, 10:00 Europe/Berlin (2026-06-18T08:00:00Z)) with 2 proposed time(s): Mon, 22 Jun 2026, 10:00 Europe/Berlin (2026-06-22T08:00:00Z); Tue, 23 Jun 2026, 14:00 Europe/Berlin (2026-06-23T12:00:00Z). Ben Example gets an email with a link to choose and the note; the meeting keeps its time until then.
+```
+
+A booking whose booker was already asked can be asked again; the new times replace the old ones.
+
+## Errors
+
+Each error sends nothing.
+
+- `No booking with id <id>. …` — use `list_bookings` for current ids.
+- `Booking <id> (…) cannot be rescheduled: it still waits for the user's approval …` — move it with `move_booking`, or decline it with `decline_or_cancel_bookings` and a note. Likewise declined, cancelled, expired or unverified bookings.
+- `Booking <id> (…) is over, so it cannot be rescheduled.`
+- `Not free on <page>: <times>. The request is one email, so nothing was sent. …` — with the free times near them.
+- `The booking page <page> does not offer <n>-minute meetings …` — the page no longer offers the booking's length.
+- `… was made through a booking page that no longer exists …`
+- `The server refused the reschedule request for booking <id> (…).`

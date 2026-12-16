@@ -12,8 +12,12 @@ import {
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
+  type BookingSlotsQuery,
   type BookingStatusChange,
   type BookingsFilter,
+  type BookingUpdate,
+  type BookingUpdateOutcome,
+  JmapError,
 } from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
@@ -136,6 +140,9 @@ export interface BookingWrites {
 }
 
 export interface FakeBookingOptions {
+  // Stalwart's answer to moving a booking or asking its booker for another
+  // time; left out, the update goes through.
+  bookingUpdateOutcome?: (id: string, update: BookingUpdate) => BookingUpdateOutcome | undefined
   calls?: BookingsFilter[]
   // Stalwart makes the pages paused, as it may for a page it will not publish.
   createdPaused?: boolean
@@ -148,9 +155,17 @@ export interface FakeBookingOptions {
   keptPaused?: boolean
   profile?: BookingProfileRecord
   profileError?: BookingSetError
+  // Each slot query the tools made.
+  slotQueries?: BookingSlotsQuery[]
+  // The free starts per page, as Stalwart would offer them for any length the
+  // page has, the excluded booking already counted free; a length the page
+  // does not offer is refused as Stalwart refuses it.
+  slots?: string[]
   timeZone?: string | null
   // Stalwart's answer per page id; left out, the page is updated.
   updateOutcome?: (id: string) => BookingSetOutcome | undefined
+  // Each update the writers sent.
+  updates?: { id: string; update: BookingUpdate }[]
   writes?: BookingWrites
 }
 
@@ -232,7 +247,26 @@ export const fakeBookingDeps = (
     sets.push(changes)
     return Promise.resolve(setResult(changes))
   },
+  slots: (_token, query) => {
+    options.slotQueries?.push(query)
+    const owner = pages.find((p) => p.id === query.pageId)
+    if (!owner) {
+      return Promise.reject(new JmapError(200, 'page not found', 'notFound'))
+    }
+    if (!owner.durations.includes(query.durationMs)) {
+      return Promise.reject(new JmapError(200, 'The page does not offer this duration', 'invalidArguments'))
+    }
+    const from = new Date(query.from).getTime()
+    const to = new Date(query.to).getTime()
+    return Promise.resolve(
+      (options.slots ?? []).filter((start) => new Date(start).getTime() >= from && new Date(start).getTime() < to)
+    )
+  },
   timeZone: () => Promise.resolve(timeZone),
+  update: (_token, id, update) => {
+    options.updates?.push({ id, update })
+    return Promise.resolve(options.bookingUpdateOutcome?.(id, update) ?? { ok: true })
+  },
   updatePages: (_token, request) => {
     options.writes?.updated.push(request)
     if (options.profile && !options.profileError) {

@@ -88,7 +88,7 @@ const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the
 
 const WRITING = [
   'Writing and sending mail:',
-  '- create_draft only stages a draft in the Drafts folder; nothing is delivered until send_draft. To stage a reply or a forward for the user to review, use create_draft with inReplyTo or forwardOf.',
+  '- create_draft only stages a draft; nothing is delivered until send_draft. To stage a reply or a forward for the user to review, use create_draft with inReplyTo or forwardOf.',
   '- reply_to_message, forward_message and send_draft deliver mail immediately and cannot be undone. forward_message keeps the original’s attachments, formatting and headers.',
   '- update_draft revises a staged draft; get_draft and list_drafts read drafts, the user’s own too.',
 ]
@@ -102,12 +102,13 @@ const MARK_READ = 'Reading mail never marks it read; mark_emails marks it read, 
 const FILING =
   '- archive_emails takes mail out of the Inbox, Junk and Trash and keeps it; trash_emails moves it to Trash, where it stays recoverable; move_emails files it into a named folder.'
 const EVENTS =
-  '- Creating, updating or deleting an event the user organizes notifies its attendees (create and update accept notify: "none"); move_calendar_events moves events between calendars, notifying nobody. respond_to_event replies to an invitation the user received.'
+  '- Creating, updating or deleting an event the user organizes notifies its attendees; move_calendar_events moves events between calendars, notifying nobody. respond_to_event replies to an invitation the user received.'
 const EVENTS_NO_SEND =
   '- create_calendar_event, update_calendar_event and delete_calendar_event handle personal events, ones nobody else is on; move_calendar_events moves events between calendars. None of them notifies anyone.'
 
 // With booking (Stalwart 1.3 or later): every booking write emails the booker.
-const BOOKINGS = ', answering or cancelling bookings (approve_bookings, decline_or_cancel_bookings)'
+const BOOKINGS =
+  ', answering, moving or cancelling bookings (approve_bookings, move_booking, ask_booker_to_reschedule, decline_or_cancel_bookings)'
 // A booking page anyone can book confirms unless the user said anyone may
 // book, and so does moving a page's link; deleting one always confirms.
 const BOOKING_PAGES = ', making pages public (create_booking_pages, update_booking_pages)'
@@ -127,7 +128,7 @@ const accessLine = (level: Exclude<AccessLevel, 'everything'>, mode: ServerMode,
   const can =
     level === 'read-only'
       ? 'You can read the account but not change or send anything.'
-      : `You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations)${booking ? ', answering or cancelling bookings' : ''} and rules that forward mail need Everything. The user sends staged drafts themselves.`
+      : `You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations)${booking ? ', answering, moving or cancelling bookings' : ''} and rules that forward mail need Everything. The user sends staged drafts themselves.`
   return `Access: ${ACCESS_LEVEL_NAMES[level]}. ${can} When the user asks for something else, do the part you can, then say you cannot do the rest and that they can change the access level ${whereToChange(mode)}.`
 }
 

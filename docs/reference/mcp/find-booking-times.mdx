@@ -1,0 +1,58 @@
+---
+title: "find_booking_times"
+description: "Find the free start times on a booking page, for moving a booking or proposing times to a booker."
+keywords: ["find_booking_times", "free times", "availability", "free slots", "booking page", "reschedule", "mcp tool"]
+---
+
+Lists the free start times on one of the user's booking pages, so "when could Anna's intro move to?" and "which times can I suggest to Ben next week?" are one call. The times follow the page's rules: its hours, minimum notice, buffers, daily, weekly and monthly limits, and the other bookings. The calendar alone does not know those rules, so it is not the place to look for times to offer a booker.
+
+Pass a booking to get the free times for its page and length, with its own time counted as free, as for moving it. Or pass a page and a meeting length. The window defaults to the next 7 days; pass `start` and `end` for another, up to 31 days.
+
+The result lists the free starts per day in the user's time zone, each day with its date, so a time goes back to `move_booking` or `ask_booker_to_reschedule` as date and clock time without an offset. A list longer than 700 times, two weeks of a page open around the clock, stops there and names the `start` to pass for the rest.
+
+Move a booking to one of the times with [`move_booking`](/reference/mcp/move-booking), or propose some to the booker with [`ask_booker_to_reschedule`](/reference/mcp/ask-booker-to-reschedule). The pages themselves are in [`list_booking_pages`](/reference/mcp/list-booking-pages).
+
+The tool is offered only when the mail server has booking pages for the account (Stalwart 1.3 or later, with booking turned on). It is annotated as read-only (`readOnlyHint: true`).
+
+## Parameters
+
+<ParamField body="booking" type="string">
+  A booking's id, as [`list_bookings`](/reference/mcp/list-bookings) prints it. The times are for its page and length, with its own time counted as free. Pass this or `page`, not both.
+</ParamField>
+
+<ParamField body="page" type="string">
+  A booking page: its name, in any case, or its slug, as `list_booking_pages` prints them. A miss lists the pages.
+</ParamField>
+
+<ParamField body="duration" type="number">
+  With `page`: the meeting length in minutes, one the page offers. Needed only when the page offers several.
+</ParamField>
+
+<ParamField body="start" type="string">
+  Start of the window, ISO 8601 with seconds, such as `2026-06-22T00:00:00`. Without an offset it is read in the user's time zone. Defaults to now; a window that starts in the past starts now.
+</ParamField>
+
+<ParamField body="end" type="string">
+  End of the window, exclusive, in the same form. Defaults to 7 days after `start`; at most 31 days after it.
+</ParamField>
+
+## Example
+
+```json Call
+{ "booking": "jtm193ywacaa", "start": "2026-06-22T00:00:00", "end": "2026-06-24T00:00:00" }
+```
+
+```text Result
+Free 30-minute start times for moving booking jtm193ywacaa (Ben Example <ben@example.org>, Office hours, Thu, 18 Jun 2026, 10:00 Europe/Berlin (2026-06-18T08:00:00Z), 30 min), from 2026-06-21T22:00:00Z to 2026-06-23T22:00:00Z (4, times in Europe/Berlin):
+- Mon, 22 Jun 2026 (2026-06-22): 10:00, 10:30
+- Tue, 23 Jun 2026 (2026-06-23): 14:00, 14:30
+```
+
+## Errors
+
+- `Pass either booking (to move it) or page (with duration), not both and not neither.`
+- `duration goes with page; a booking keeps its own length.`
+- `Pass duration: <page> offers 30 min, 60 min.` — the page offers several lengths. Likewise `<page> does not offer <n>-minute meetings.`
+- `No booking page named <name>. Booking pages: …` — the result lists the pages.
+- `No booking with id <id>. …` — use `list_bookings` for current ids.
+- `end must be after start.`, `The window is at most 31 days; pass a shorter one.`, `The window is in the past; nothing can be booked then.`

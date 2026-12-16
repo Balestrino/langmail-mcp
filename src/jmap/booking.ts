@@ -801,6 +801,106 @@ export const bookingsSetStatus = async (
   }
 }
 
+export interface BookingSlotsQuery {
+  durationMs: number
+  // Counted as free: the booking being moved keeps its own time open.
+  excludeBookingId?: string
+  // Slot starts from `from` (inclusive) to `to` (exclusive), ISO 8601 UTC.
+  from: string
+  pageId: string
+  to: string
+}
+
+// Stalwart's maxObjectsInGet: a two-week window of a page open all day has
+// more free starts than one x:BookingSlot/get takes.
+const SLOTS_PER_GET = 500
+// Gets per request, under Stalwart's maxCallsInRequest (16).
+const GETS_PER_REQUEST = 8
+
+// The free start times a page offers for a length, under all its rules
+// (hours, notice, buffers, limits, other bookings), in order. The query
+// answers every id at once; the slots are read in chunks the server takes. A
+// length the page does not offer is a JmapError (invalidArguments).
+export const bookingSlotsQuery = async (
+  { authorization, session }: BookingCall,
+  q: BookingSlotsQuery
+): Promise<string[]> => {
+  const account = accountId(session)
+  const call = (methodCalls: [string, Record<string, unknown>, string][]) =>
+    jmapCall({ apiUrl: session.apiUrl, authorization }, { methodCalls, using: USING })
+  const queried = await call([
+    [
+      'x:BookingSlot/query',
+      {
+        accountId: account,
+        filter: {
+          duration: q.durationMs,
+          pageId: q.pageId,
+          startIsGreaterThanOrEqual: q.from,
+          startIsLessThan: q.to,
+          ...(q.excludeBookingId ? { excludeBookingId: q.excludeBookingId } : {}),
+        },
+      },
+      '0',
+    ],
+  ])
+  const ids = methodResponse<{ ids?: string[] }>(queried, 'x:BookingSlot/query', '0').ids ?? []
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += SLOTS_PER_GET) {
+    chunks.push(ids.slice(i, i + SLOTS_PER_GET))
+  }
+  const starts: string[] = []
+  for (let i = 0; i < chunks.length; i += GETS_PER_REQUEST) {
+    const batch = chunks.slice(i, i + GETS_PER_REQUEST)
+    const resp = await call(
+      batch.map((chunk, j): [string, Record<string, unknown>, string] => [
+        'x:BookingSlot/get',
+        { accountId: account, ids: chunk },
+        String(j),
+      ])
+    )
+    for (const [j] of batch.entries()) {
+      const list = methodResponse<{ list?: { start?: unknown }[] }>(resp, 'x:BookingSlot/get', String(j)).list ?? []
+      starts.push(...list.flatMap((slot) => (typeof slot.start === 'string' ? [slot.start] : [])))
+    }
+  }
+  return starts.sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+}
+
+// What move_booking and ask_booker_to_reschedule write. Stalwart takes a host's
+// move without checking the page's rules, so the caller checks the time first
+// (bookingSlotsQuery), and it emails the booker on either change.
+export type BookingUpdate =
+  | { end: string; hostMessage: string | null; start: string }
+  | { hostMessage: string | null; status: 'rescheduleRequested'; suggestedTimes: string[] }
+
+export type BookingUpdateOutcome = { ok: true } | { error: BookingSetError; ok: false }
+
+export const bookingUpdate = async (
+  { authorization, session }: BookingCall,
+  id: string,
+  update: BookingUpdate
+): Promise<BookingUpdateOutcome> => {
+  const patch =
+    'status' in update
+      ? {
+          hostMessage: update.hostMessage,
+          status: update.status,
+          suggestedTimes: indexed(update.suggestedTimes.map((start) => ({ start }))),
+        }
+      : update
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [['x:Booking/set', { accountId: accountId(session), update: { [id]: patch } }, '0']],
+      using: USING,
+    }
+  )
+  const set = methodResponse<{ notUpdated?: Record<string, unknown> | null }>(resp, 'x:Booking/set', '0')
+  const refused = set.notUpdated?.[id]
+  return refused ? { error: toSetError(refused), ok: false } : { ok: true }
+}
+
 // The answers that mean "this server has no booking for this account": a
 // Stalwart before 1.3 does not know the method or the capability, and one with
 // booking turned off forbids it. Anything else (a 5xx, a rate limit, a

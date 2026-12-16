@@ -298,11 +298,12 @@ never from guessing at environment variables.
 | `delete_contact` says `merge_contacts` keeps a contact's history | Says it keeps its addresses, phone numbers and notes | No interaction history is collected |
 
 The booking tools (`list_booking_pages`, `list_bookings`,
-`create_booking_pages`, `update_booking_pages`, `update_booking_schedule`,
-`delete_booking_pages`, `approve_bookings` and
-`decline_or_cancel_bookings`) are offered when the Stalwart has booking pages
+`find_booking_times`, `create_booking_pages`, `update_booking_pages`,
+`update_booking_schedule`, `delete_booking_pages`, `approve_bookings`,
+`decline_or_cancel_bookings`, `move_booking` and `ask_booker_to_reschedule`)
+are offered when the Stalwart has booking pages
 for the account (1.3 or later, with booking turned on), in both modes; the
-last two at `everything` only. Over stdio the server checks once, at start, so turning booking on
+last four at `everything` only. Over stdio the server checks once, at start, so turning booking on
 later needs a restart; over HTTP it checks every five minutes.
 
 No self-hosted tool text names Langmail: a staged draft waits in the Drafts
@@ -331,7 +332,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write` and `smoke-agent-booking-actions`, which seed booking pages and bookings (Stalwart 1.3 or later; the last at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types
