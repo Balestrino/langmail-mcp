@@ -1,3 +1,16 @@
+# [3.0.0](https://github.com/langmail/langmail-mcp/compare/v2.1.0...v3.0.0) (2026-12-16)
+
+### Bug Fixes
+
+* **auth:** name Better Auth's issuer as the authorization server ([#220](https://github.com/langmail/langmail-mcp/issues/220)) ([e17cdcb](https://github.com/langmail/langmail-mcp/commit/e17cdcbe3ee93a0d90c5e25b7fc00ebe6d7977ac)), closes [langmail/platform#1707](https://github.com/langmail/platform/issues/1707)
+
+### BREAKING CHANGES
+
+* **auth:** /.well-known/oauth-authorization-server on the MCP server
+  answers 404. Clients find the authorization server through
+  /.well-known/oauth-protected-resource (RFC 9728), as the MCP spec has
+  required since 2025-06-18.
+
 # [2.1.0](https://github.com/langmail/langmail-mcp/compare/v2.0.0...v2.1.0) (2026-12-16)
 
 ### Features
