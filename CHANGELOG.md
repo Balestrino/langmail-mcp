@@ -1,3 +1,16 @@
+# [2.0.0](https://github.com/langmail/langmail-mcp/compare/v1.5.0...v2.0.0) (2026-12-16)
+
+### Features
+
+* **self-hosted:** send the app password only over TLS, with ML-KEM where the runtime has it ([#217](https://github.com/langmail/langmail-mcp/issues/217)) ([073444e](https://github.com/langmail/langmail-mcp/commit/073444efd6edbd3a2e3027a3de5eecff8b79561e)), closes [#186](https://github.com/langmail/langmail-mcp/issues/186)
+
+### BREAKING CHANGES
+
+* **self-hosted:** the package now needs Node 22.20 or later, or 24.5 or
+  later (not 23), or Bun 1.4.1 or later; and an http:// STALWART_URL on a
+  host other than loopback stops the start unless
+  STALWART_ALLOW_INSECURE_HTTP=1 or --allow-insecure-http is set.
+
 # [1.5.0](https://github.com/langmail/langmail-mcp/compare/v1.4.0...v1.5.0) (2026-12-16)
 
 ### Features
