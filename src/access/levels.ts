@@ -97,6 +97,8 @@ export const TOOL_ACCESS = {
   set_default_from: 'no-send',
   stop_sharing_calendar: 'no-send',
   trash_emails: 'no-send',
+  update_booking_pages: 'no-send',
+  update_booking_schedule: 'no-send',
   update_calendar: 'no-send',
   update_calendar_event: 'no-send',
   update_contact: 'no-send',

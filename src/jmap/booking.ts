@@ -335,14 +335,15 @@ export interface BookingPageCreate {
   // A schedule name on the profile, or one this call adds; left out, the
   // profile's default.
   schedule?: string
+  // null: none (Stalwart refuses a zero duration).
   settings: {
     bookAheadMs?: number
-    bufferAfterMs?: number
-    bufferBeforeMs?: number
+    bufferAfterMs?: number | null
+    bufferBeforeMs?: number | null
     maxPerDay?: number
     maxPerMonth?: number
     maxPerWeek?: number
-    noticeMs?: number
+    noticeMs?: number | null
   }
   slug: string
   visibility?: 'listed' | 'unlisted'
@@ -426,39 +427,79 @@ const rawPageCreate = (page: BookingPageCreate): Record<string, unknown> => {
   }
 }
 
+// Adds these schedules to the profile in one request; the others stay as
+// they are. Returns why Stalwart refused, or null.
+const bookingSchedulesAdd = async (
+  { authorization, session }: BookingCall,
+  schedules: BookingSchedule[]
+): Promise<BookingSetError | null> => {
+  if (schedules.length === 0) {
+    return null
+  }
+  const patch = Object.fromEntries(
+    schedules.map((schedule) => [`schedules/${pointerSegment(schedule.name)}`, rawSchedule(schedule)])
+  )
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [['x:BookingProfile/set', { accountId: accountId(session), update: { [PROFILE_ID]: patch } }, '0']],
+      using: USING,
+    }
+  )
+  try {
+    const refused = methodResponse<{ notUpdated?: Record<string, unknown> }>(resp, 'x:BookingProfile/set', '0')
+      .notUpdated?.[PROFILE_ID]
+    return refused ? toSetError(refused) : null
+  } catch (error) {
+    if (!(error instanceof JmapError)) {
+      throw error
+    }
+    return { description: error.message, existingId: null, properties: [], type: error.errorType ?? 'unknown' }
+  }
+}
+
+export interface BookingScheduleChange {
+  name: string
+  // Left out: the schedule keeps its zone.
+  timeZone?: string
+  weeklyHours: WeeklyHours[]
+}
+
+// Replaces one schedule's weekly hours, and its zone when given, by their
+// own paths, so its date overrides and time off stay. Returns why Stalwart
+// refused, or null.
+export const bookingScheduleUpdate = async (
+  { authorization, session }: BookingCall,
+  change: BookingScheduleChange
+): Promise<BookingSetError | null> => {
+  const raw = rawSchedule({ name: change.name, timeZone: change.timeZone ?? null, weeklyHours: change.weeklyHours })
+  const path = `schedules/${pointerSegment(change.name)}`
+  const patch: Record<string, unknown> = { [`${path}/weeklyHours`]: raw.weeklyHours }
+  if (change.timeZone !== undefined) {
+    patch[`${path}/timeZone`] = change.timeZone
+  }
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [['x:BookingProfile/set', { accountId: accountId(session), update: { [PROFILE_ID]: patch } }, '0']],
+      using: USING,
+    }
+  )
+  const refused = methodResponse<{ notUpdated?: Record<string, unknown> }>(resp, 'x:BookingProfile/set', '0')
+    .notUpdated?.[PROFILE_ID]
+  return refused ? toSetError(refused) : null
+}
+
 // The new schedules first, in a request of their own; then the pages. A page
 // that names a schedule the first request did not add is not sent, so no page
 // is made with hours the user did not ask for.
 export const bookingPagesCreate = async (
-  { authorization, session }: BookingCall,
+  call: BookingCall,
   { pages, schedules }: BookingPagesCreate
 ): Promise<BookingPagesCreateResult> => {
+  const { authorization, session } = call
   const account = accountId(session)
-  const call = (methodCalls: [string, Record<string, unknown>, string][]) =>
-    jmapCall({ apiUrl: session.apiUrl, authorization }, { methodCalls, using: USING })
-
-  let profileError: BookingSetError | null = null
-  if (schedules.length > 0) {
-    const patch = Object.fromEntries(
-      schedules.map((schedule) => [`schedules/${pointerSegment(schedule.name)}`, rawSchedule(schedule)])
-    )
-    const resp = await call([['x:BookingProfile/set', { accountId: account, update: { [PROFILE_ID]: patch } }, '0']])
-    try {
-      const refused = methodResponse<{ notUpdated?: Record<string, unknown> }>(resp, 'x:BookingProfile/set', '0')
-        .notUpdated?.[PROFILE_ID]
-      profileError = refused ? toSetError(refused) : null
-    } catch (error) {
-      if (!(error instanceof JmapError)) {
-        throw error
-      }
-      profileError = {
-        description: error.message,
-        existingId: null,
-        properties: [],
-        type: error.errorType ?? 'unknown',
-      }
-    }
-  }
+  const profileError = await bookingSchedulesAdd(call, schedules)
   const missing = new Set(profileError ? schedules.map((s) => s.name) : [])
   const outcomes = new Map<string, BookingSetOutcome>()
   const send = [...pages].filter(([key, page]) => {
@@ -470,7 +511,10 @@ export const bookingPagesCreate = async (
   })
   if (send.length > 0) {
     const create = Object.fromEntries(send.map(([key, page]) => [key, rawPageCreate(page)]))
-    const resp = await call([['x:BookingPage/set', { accountId: account, create }, '0']])
+    const resp = await jmapCall(
+      { apiUrl: session.apiUrl, authorization },
+      { methodCalls: [['x:BookingPage/set', { accountId: account, create }, '0']], using: USING }
+    )
     const result = methodResponse<{ created?: Record<string, { id?: unknown }>; notCreated?: Record<string, unknown> }>(
       resp,
       'x:BookingPage/set',
@@ -487,6 +531,107 @@ export const bookingPagesCreate = async (
     ),
     profileError,
   }
+}
+
+// The fields to change on one page; each left out stays as it is. null
+// removes a setting.
+export interface BookingPageUpdate {
+  audience?: 'anyone' | 'signedIn' | 'organization'
+  description?: string | null
+  durationsMs?: number[]
+  enabled?: boolean
+  name?: string
+  requireApproval?: boolean
+  // A schedule name on the profile, or one this call adds.
+  schedule?: string
+  settings?: {
+    bookAheadMs?: number | null
+    bufferAfterMs?: number | null
+    bufferBeforeMs?: number | null
+    maxPerDay?: number | null
+    maxPerMonth?: number | null
+    maxPerWeek?: number | null
+    noticeMs?: number | null
+  }
+  slug?: string
+  visibility?: 'listed' | 'unlisted'
+}
+
+export interface BookingPagesUpdate {
+  // Keyed by page id.
+  pages: Map<string, BookingPageUpdate>
+  // Added to the profile first; never one already there.
+  schedules: BookingSchedule[]
+}
+
+// A JMAP patch that sets only the fields given, each by its own path, so the
+// availability settings the tools do not read (slot interval, start and end
+// dates) stay as they are.
+const rawPageUpdate = (page: BookingPageUpdate): Record<string, unknown> => {
+  const patch: Record<string, unknown> = {}
+  const set = (path: string, value: unknown) => {
+    if (value !== undefined) {
+      patch[path] = value
+    }
+  }
+  const s = page.settings ?? {}
+  set('name', page.name)
+  set('slug', page.slug)
+  set('description', page.description)
+  set('audience', page.audience)
+  set('visibility', page.visibility)
+  set('enable', page.enabled)
+  set('confirmation/requireApproval', page.requireApproval)
+  set('durations', page.durationsMs ? indexed(page.durationsMs.map((length) => ({ length }))) : undefined)
+  set('availability/schedule', page.schedule)
+  set('availability/minimumNotice', s.noticeMs)
+  set('availability/bufferBefore', s.bufferBeforeMs)
+  set('availability/bufferAfter', s.bufferAfterMs)
+  set('availability/horizon', s.bookAheadMs)
+  set('availability/maxPerDay', s.maxPerDay)
+  set('availability/maxPerWeek', s.maxPerWeek)
+  set('availability/maxPerMonth', s.maxPerMonth)
+  return patch
+}
+
+// The new schedules first, then the pages, as bookingPagesCreate does: a
+// page whose new schedule was refused is not sent.
+export const bookingPagesUpdate = async (
+  call: BookingCall,
+  { pages, schedules }: BookingPagesUpdate
+): Promise<BookingPagesCreateResult> => {
+  const { authorization, session } = call
+  const profileError = await bookingSchedulesAdd(call, schedules)
+  const missing = new Set(profileError ? schedules.map((s) => s.name) : [])
+  const outcomes = new Map<string, BookingSetOutcome>()
+  const send = [...pages].filter(([id, page]) => {
+    if (page.schedule !== undefined && missing.has(page.schedule) && profileError) {
+      outcomes.set(id, { error: profileError, ok: false })
+      return false
+    }
+    return true
+  })
+  if (send.length > 0) {
+    const update = Object.fromEntries(send.map(([id, page]) => [id, rawPageUpdate(page)]))
+    const resp = await jmapCall(
+      { apiUrl: session.apiUrl, authorization },
+      { methodCalls: [['x:BookingPage/set', { accountId: accountId(session), update }, '0']], using: USING }
+    )
+    const result = methodResponse<{ notUpdated?: Record<string, unknown>; updated?: Record<string, unknown> }>(
+      resp,
+      'x:BookingPage/set',
+      '0'
+    )
+    for (const [id] of send) {
+      outcomes.set(
+        id,
+        result.updated && id in result.updated
+          ? { id, ok: true }
+          : { error: toSetError(result.notUpdated?.[id]), ok: false }
+      )
+    }
+  }
+  return { pages: outcomes, profileError }
 }
 
 // Turns the booking profile on: while it is off, every page's link answers

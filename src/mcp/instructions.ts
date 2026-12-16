@@ -109,11 +109,11 @@ const EVENTS_NO_SEND =
 // With booking (Stalwart 1.3 or later): every booking write emails the booker.
 const BOOKINGS = ', answering or cancelling bookings (approve_bookings, decline_or_cancel_bookings)'
 // A booking page anyone can book confirms unless the user said anyone may
-// book; deleting one always confirms.
-const BOOKING_PAGES = ', publishing a booking page to anyone (create_booking_pages)'
-const BOOKING_DELETE = ' Always get a yes for delete_booking_pages.'
+// book, and so does moving a page's link; deleting one always confirms.
+const BOOKING_PAGES = ', making pages public (create_booking_pages, update_booking_pages)'
+const BOOKING_DELETE = ' Always ask before delete_booking_pages.'
 const BOOKING_NO_SEND =
-  '- Booking pages: list_booking_pages shows them. Before create_booking_pages makes a page anyone with the link can book, show its settings and get a yes, unless the user said anyone may book. Get a yes before delete_booking_pages, even when asked.'
+  '- Booking pages: list_booking_pages shows them. Before create_booking_pages or update_booking_pages opens a page to anyone with the link, show its settings and get a yes, unless the user said anyone may book; get one before a newSlug too, and before delete_booking_pages, even when asked. update_booking_schedule changes a schedule only when the user names it.'
 
 const confirm = (sendsMail: string, removes: string, bookings: string): string =>
   `Confirm first: delivering mail (reply_to_message, forward_message, send_draft${sendsMail}), unsubscribing from a mailing list (unsubscribe_from_list)${removes}${bookings} and changing or cancelling a meeting other people are invited to (update_calendar_event, delete_calendar_event) cannot be undone. Confirm who it reaches and what it says (for an unsubscribe: which sender), unless the user asked for exactly that. A mail rule with a delete action (create_mail_rule, update_mail_rule) moves every match to Trash: confirm what it matches first.${bookings ? BOOKING_DELETE : ''}`

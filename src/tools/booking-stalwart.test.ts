@@ -43,6 +43,8 @@ import {
 import { listBookingPages } from './list-booking-pages.ts'
 import { listBookings } from './list-bookings.ts'
 import { listCalendarEvents, makeLiveDeps as makeCalendarDeps, withBookingMarkers } from './list-calendar-events.ts'
+import { updateBookingPages } from './update-booking-pages.ts'
+import { updateBookingSchedule } from './update-booking-schedule.ts'
 
 const ADMIN_URL = process.env.STALWART_ADMIN_URL
 const ADMIN_AUTH =
@@ -261,6 +263,93 @@ live('booking tools against live Stalwart', () => {
     expect(again.content[0]?.text).toContain('the slug coffee-chat is already used by the page Coffee chat')
     const pages = (await listBookingPages(deps(), basic)).content[0]?.text ?? ''
     expect(pages).toContain('- Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin); used by Coffee chat')
+  })
+
+  test('update_booking_pages changes only what it is given and keeps the settings it does not take', async () => {
+    const raw = async (method: string, args: Record<string, unknown>) => {
+      const res = await fetch(seed.apiUrl, {
+        body: JSON.stringify({
+          methodCalls: [[method, { accountId: seed.accountId, ...args }, '0']],
+          using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+        }),
+        headers: { authorization: basic, 'content-type': 'application/json' },
+        method: 'POST',
+      })
+      return ((await res.json()) as { methodResponses: [string, Record<string, unknown>, string][] })
+        .methodResponses[0]?.[1] as Record<string, unknown>
+    }
+    const coffee = (await deps().pages(basic)).find((p) => p.slug === 'coffee-chat')
+    if (!coffee) {
+      throw new Error('coffee-chat missing')
+    }
+    // A slot interval and time off: settings the tools never take.
+    await updateBookingPage(seed, coffee.id, { 'availability/slotInterval': 900_000 })
+    await raw('x:BookingProfile/set', {
+      update: {
+        singleton: {
+          'schedules/Coffee ~1 mornings/timeOff': { 0: { end: '2027-01-02T00:00:00', start: '2027-01-01T00:00:00' } },
+        },
+      },
+    })
+
+    const settings = await updateBookingPages(deps(), {
+      args: {
+        pages: [{ approval: 'each_booking', lengths: [45], maxPerDay: null, noticeMinutes: 0, page: 'coffee chat' }],
+      },
+      token: basic,
+    })
+    const txt = settings.content[0]?.text ?? ''
+    expect(settings.isError).toBeUndefined()
+    expect(txt).toContain('lengths: 15 min → 45 min')
+    expect(txt).toContain('notice: at least 1 day → none')
+    expect(txt).toContain('limits: 4 a day → none')
+    expect(txt).toContain('approval: bookings are confirmed at once → each booking waits for the user’s approval')
+    expect(txt).not.toContain('buffers:')
+
+    const renamed = await updateBookingPages(deps(), {
+      args: {
+        pages: [
+          { newName: 'Morning coffee', newSlug: 'morning-coffee', page: 'coffee-chat', status: 'paused' },
+          { hours: { weekly: [{ days: ['friday'], from: '10:00', to: '16:00' }] }, page: 'Intro call' },
+        ],
+      },
+      token: basic,
+    })
+    const txt2 = renamed.content[0]?.text ?? ''
+    expect(txt2).toStartWith('Updated 2 of 2 booking page(s).')
+    expect(txt2).toContain('name: Coffee chat → Morning coffee')
+    expect(txt2).toContain('slug: coffee-chat → morning-coffee')
+    expect(txt2).toContain('active: open for bookings → paused')
+    expect(txt2).toContain('on a new schedule, Intro call')
+
+    const page = (
+      (await raw('x:BookingPage/get', { ids: [coffee.id] })).list as {
+        availability: Record<string, unknown>
+        durations: Record<string, unknown>
+      }[]
+    )[0]
+    expect(page?.availability).toMatchObject({ bufferAfter: 600_000, slotInterval: 900_000 })
+    expect(Object.keys(page?.durations ?? {})).toHaveLength(1)
+    // Back as the next test expects it.
+    await updateBookingPages(deps(), {
+      args: { pages: [{ newName: 'Coffee chat', newSlug: 'coffee-chat', page: 'morning-coffee', status: 'open' }] },
+      token: basic,
+    })
+
+    const schedule = await updateBookingSchedule(deps(), {
+      args: { schedule: 'coffee / MORNINGS', weekly: [{ days: ['wednesday'], from: '08:00', to: '11:00' }] },
+      token: basic,
+    })
+    expect(schedule.content[0]?.text).toContain(
+      'Changed the schedule Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin) → Wed 08:00–11:00 (Europe/Berlin).'
+    )
+    expect(schedule.content[0]?.text).toContain('Coffee chat (slug: coffee-chat)')
+    const schedules = (
+      (await raw('x:BookingProfile/get', { ids: ['singleton'] })).list as {
+        schedules: Record<string, { timeOff: Record<string, unknown> }>
+      }[]
+    )[0]?.schedules
+    expect(Object.keys(schedules?.['Coffee / mornings']?.timeOff ?? {})).toHaveLength(1)
   })
 
   test('delete_booking_pages keeps a page with upcoming bookings and deletes one without', async () => {

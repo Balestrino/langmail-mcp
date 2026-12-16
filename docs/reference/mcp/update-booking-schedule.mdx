@@ -1,0 +1,49 @@
+---
+title: "update_booking_schedule"
+description: "Change the weekly hours of a booking schedule the user names; every page that takes its hours from it changes too, and the result lists them."
+keywords: ["update_booking_schedule", "booking schedule", "availability", "working hours", "booking page", "mcp tool"]
+---
+
+Changes the weekly hours of one schedule the user names ("change my Work hours to 10 to 6"). The new weekly hours replace all the old ones. The time zone stays unless one is given. The schedule's date overrides and time off are kept.
+
+Every booking page that takes its hours from the schedule changes with it, including pages without a schedule of their own when it is the default schedule. The result lists those pages, and the description tells the agent to tell the user which. The description also says to use this tool only when the user names the schedule. To change one page's hours and leave the other pages alone ("make coffee chat 10 to 4"), the agent uses [`update_booking_pages`](/reference/mcp/update-booking-pages).
+
+The schedule is named in any case. A name not found changes nothing and lists the schedules with their hours, as [`list_booking_pages`](/reference/mcp/list-booking-pages) does.
+
+The tool is an account write and is offered at Change, never send and Everything, only when the mail server has booking pages for the account.
+
+## Parameters
+
+<ParamField body="schedule" type="string" required>The schedule's name, in any case.</ParamField>
+
+<ParamField body="weekly" type="object[]" required>
+  The new weekly hours, 1 to 14 windows: `{ "days": ["monday", …], "from": "10:00", "to": "18:00" }`, in 24-hour time.
+</ParamField>
+
+<ParamField body="timeZone" type="string">IANA time zone the hours are in, such as `Europe/Berlin`. Default: the schedule keeps its zone.</ParamField>
+
+## Example
+
+```json Call
+{
+  "schedule": "Work hours",
+  "weekly": [{ "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "from": "10:00", "to": "18:00" }]
+}
+```
+
+```text Result
+Changed the schedule Work hours: Mon–Fri 09:00–17:00 (Europe/Berlin) → Mon–Fri 10:00–18:00 (Europe/Berlin).
+
+It is the hours of 2 page(s), which all changed: Coffee chat (slug: coffee-chat), Consulting (slug: consulting).
+
+Its date overrides and time off are unchanged; the user changes them in the mail server’s web interface, Account › Scheduling.
+```
+
+## Errors
+
+Each error says `Nothing was changed.`:
+
+- `No schedule named <name>. … Schedules: …`, with each schedule's hours.
+- `<zone> is not a time zone; pass an IANA name such as Europe/Berlin.`
+- `The hours from <from> to <to> end before they start.`
+- `The mail server refused to change the schedule <name>: …`

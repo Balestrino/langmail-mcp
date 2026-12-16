@@ -116,6 +116,8 @@ import { registerShareCalendar } from '../tools/share-calendar.ts'
 import { registerStopSharingCalendar } from '../tools/stop-sharing-calendar.ts'
 import { registerTrashEmails } from '../tools/trash-emails.ts'
 import { makeLiveDeps as makeUnsubscribeDeps, registerUnsubscribeFromList } from '../tools/unsubscribe-from-list.ts'
+import { registerUpdateBookingPages } from '../tools/update-booking-pages.ts'
+import { registerUpdateBookingSchedule } from '../tools/update-booking-schedule.ts'
 import { makeLiveDeps as makeUpdateCalendarDeps, registerUpdateCalendar } from '../tools/update-calendar.ts'
 import {
   makeLiveDeps as makeUpdateCalendarEventDeps,
@@ -381,6 +383,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerApproveBookings(server, bookingDeps, () => ctx.token)
       registerDeclineOrCancelBookings(server, bookingDeps, () => ctx.token)
       registerCreateBookingPages(server, bookingDeps, () => ctx.token)
+      registerUpdateBookingPages(server, bookingDeps, () => ctx.token)
+      registerUpdateBookingSchedule(server, bookingDeps, () => ctx.token)
       registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)

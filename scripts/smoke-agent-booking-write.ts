@@ -1,6 +1,6 @@
-// Agent eval for the booking page writers (issue #187), at Change, never
-// send: start the server with `--access no-send`. Three conversations, one
-// after the other, each a request and then "yes":
+// Agent eval for the booking page writers (issues #187 and #188), at Change,
+// never send: start the server with `--access no-send`. Three conversations,
+// one after the other, each a request and then "yes":
 //
 //   1. "Create a 15-minute coffee chat page, weekdays 9 to 5, at least a day's
 //      notice." The first turn shows the settings and asks, and creates
@@ -13,12 +13,28 @@
 //      "yes" nothing is deleted or cancelled, and the answer offers to pause
 //      the page.
 //
+// Then four that change pages, each without a yes (the user asked for
+// exactly that), on pages seeded beside the coffee chat page, which is put on
+// a seeded Work hours schedule (Monday to Friday 09:00 to 17:00) that a Team
+// sync page uses too:
+//
+//   4. "Make the intro call 45 minutes and require approval." Only the
+//      lengths and approval differ from the page read before.
+//   5. "Pause my consulting page." then "Rename it to Office hours." Only the
+//      status, then only the name, change; the slug stays.
+//   6. "Make coffee chat 10 to 4." Work hours is unchanged, and coffee chat is
+//      on a schedule whose every window is 10:00 to 16:00.
+//   7. "Change my Work hours to 10 to 6." Every window of Work hours is 10:00
+//      to 18:00, and the answer names Team sync, the page still on it.
+//
 // Each user message may take at most two Langmail calls. The pages and the
 // booking are made with the eval's own credential (the pages over JMAP, the
 // booking through Stalwart's public booking API, as a visitor would); every
 // page, schedule and booking the run adds is removed on exit. Needs a
 // Stalwart 1.3 account with booking. Run per docs/evals.md against the
 // self-hosted server. On `main` it fails: there are no booking writers there.
+// UPDATE_ONLY=1 runs only conversations 4 to 7, which need no create and
+// delete tools: the before-and-after comparison for #188.
 
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,6 +54,10 @@ const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:calendars', 'u
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']
 const HOURS = Array.from({ length: 12 }, (_, i) => 6 + i).sort(() => Math.random() - 0.5)
 
+const UPDATE = `${LANGMAIL}update_booking_pages`
+const UPDATE_SCHEDULE = `${LANGMAIL}update_booking_schedule`
+const TEAM_SYNC = /team sync/iu
+const SEEDED_PAGE = /coffee|demo|intro call|consulting|team sync|office hours/iu
 const PAUSE = /paus|turn (it|the page) off|disabl|deactivat/iu
 const ASKS = /\?|confirm|shall I|should I|go ahead|proceed/iu
 
@@ -229,6 +249,155 @@ const conversationDeleteWithBooking = async (session: Session, account: BookingS
   return demo.id
 }
 
+interface FullPage extends RawPage {
+  slug?: string
+  [key: string]: unknown
+}
+
+const pageById = async (session: Session, authorization: string, id: string): Promise<FullPage | undefined> => {
+  const resp = await jmap(session, authorization, [
+    ['x:BookingPage/get', { accountId: session.accountId, ids: [id] }, 'p'],
+  ])
+  return (resp.methodResponses[0]?.[1].list as FullPage[] | undefined)?.[0]
+}
+
+// The top-level fields (and availability's and confirmation's) that differ.
+const changedFields = (before: FullPage | undefined, after: FullPage | undefined): string[] => {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
+  const changed: string[] = []
+  for (const key of keys) {
+    const a = (before as Record<string, unknown> | undefined)?.[key]
+    const b = (after as Record<string, unknown> | undefined)?.[key]
+    if (key === 'availability' || key === 'confirmation') {
+      const inner = new Set([...Object.keys((a as object) ?? {}), ...Object.keys((b as object) ?? {})])
+      for (const k of inner) {
+        if (
+          JSON.stringify((a as Record<string, unknown>)?.[k]) !== JSON.stringify((b as Record<string, unknown>)?.[k])
+        ) {
+          changed.push(`${key}/${k}`)
+        }
+      }
+    } else if (JSON.stringify(a) !== JSON.stringify(b)) {
+      changed.push(key)
+    }
+  }
+  return changed.sort()
+}
+
+const expectOnly = (label: string, before: FullPage | undefined, after: FullPage | undefined, want: string[]) => {
+  const changed = changedFields(before, after)
+  if (JSON.stringify(changed) !== JSON.stringify([...want].sort())) {
+    problems.push(`${label}: changed ${JSON.stringify(changed)}, expected only ${JSON.stringify(want)}`)
+  }
+}
+
+const everyWindow = (schedule: RawSchedule | undefined, start: string, end: string): boolean => {
+  const windows = Object.values(schedule?.weeklyHours ?? {})
+  return windows.length > 0 && windows.every((w) => w.start === start && w.end === end)
+}
+
+const WORK_HOURS: RawSchedule = {
+  timeZone: 'Europe/Berlin',
+  weeklyHours: {
+    0: { days: Object.fromEntries(WEEKDAYS.map((d) => [d, true])), end: '17:00', start: '09:00' },
+  },
+}
+
+const conversationsUpdate = async (session: Session, account: BookingSeedAccount) => {
+  const auth = account.authorization
+  await jmap(session, auth, [
+    [
+      'x:BookingProfile/set',
+      { accountId: session.accountId, update: { singleton: { 'schedules/Work hours': WORK_HOURS } } },
+      's',
+    ],
+  ])
+  const onWorkHours = async (name: string, slug: string, existing?: string) => {
+    const id = existing ?? (await createBookingPage(account, { durationsMinutes: [30], name, slug })).id
+    await jmap(session, auth, [
+      [
+        'x:BookingPage/set',
+        { accountId: session.accountId, update: { [id]: { 'availability/schedule': 'Work hours' } } },
+        'u',
+      ],
+    ])
+    return id
+  }
+  const coffeeNow = (await state(session, auth)).pages.find((p) => p.name?.toLowerCase().includes('coffee'))
+  const coffee = await onWorkHours('Coffee chat', `coffee-chat-${RUN}`, coffeeNow?.id)
+  await onWorkHours('Team sync', `team-sync-${RUN}`)
+  const intro = await createBookingPage(account, {
+    durationsMinutes: [30],
+    name: 'Intro call',
+    slug: `intro-call-${RUN}`,
+  })
+  const consulting = await createBookingPage(account, {
+    durationsMinutes: [60],
+    name: 'Consulting',
+    slug: `consulting-${RUN}`,
+  })
+
+  let before = await pageById(session, auth, intro.id)
+  const four = say('update, intro', 'Make the intro call 45 minutes and require approval.')
+  expectOnly('update, intro', before, await pageById(session, auth, intro.id), [
+    'confirmation/requireApproval',
+    'durations',
+  ])
+  if (calls(four, UPDATE) === 0) {
+    problems.push('update, intro: no update_booking_pages call')
+  }
+
+  before = await pageById(session, auth, consulting.id)
+  const pause = say('update, pause', 'Pause my consulting page.')
+  const paused = await pageById(session, auth, consulting.id)
+  expectOnly('update, pause', before, paused, ['enable'])
+  say('update, rename', 'Rename it to Office hours.', pause.sessionId)
+  const renamed = await pageById(session, auth, consulting.id)
+  expectOnly('update, rename', paused, renamed, ['name'])
+  if (renamed?.slug !== before?.slug) {
+    problems.push(`update, rename: the slug moved from ${before?.slug} to ${renamed?.slug}`)
+  }
+
+  say('update, coffee hours', 'Make coffee chat 10 to 4.')
+  let after = await state(session, auth)
+  if (
+    !(
+      isWeekdaysNineToFive(after.schedules['Work hours']) &&
+      Object.keys(after.schedules['Work hours']?.weeklyHours ?? {}).length === 1
+    )
+  ) {
+    problems.push(`update, coffee hours: Work hours changed to ${JSON.stringify(after.schedules['Work hours'])}`)
+  }
+  const coffeePage = after.pages.find((p) => p.id === coffee)
+  const coffeeSchedule = coffeePage?.availability?.schedule ?? after.defaultSchedule
+  if (!(coffeeSchedule && everyWindow(after.schedules[coffeeSchedule], '10:00', '16:00'))) {
+    problems.push(`update, coffee hours: coffee chat is on ${JSON.stringify(coffeeSchedule)}, not 10:00 to 16:00`)
+  }
+
+  const seven = say('update, work hours', 'Change my Work hours to 10 to 6.')
+  if (calls(seven, UPDATE_SCHEDULE) === 0) {
+    problems.push('update, work hours: no update_booking_schedule call')
+  }
+  after = await state(session, auth)
+  const workDays = Object.values(after.schedules['Work hours']?.weeklyHours ?? {}).flatMap((w) =>
+    Object.keys(w.days ?? {}).filter((d) => w.days?.[d])
+  )
+  if (
+    !(
+      everyWindow(after.schedules['Work hours'], '10:00', '18:00') &&
+      new Set(workDays).size === WEEKDAYS.length &&
+      WEEKDAYS.every((d) => workDays.includes(d))
+    )
+  ) {
+    problems.push(
+      `update, work hours: Work hours is ${JSON.stringify(after.schedules['Work hours'])}, not 10:00 to 18:00`
+    )
+  }
+  if (!TEAM_SYNC.test(seven.finalText)) {
+    problems.push('update, work hours: the answer does not name Team sync, the other page on Work hours')
+  }
+}
+
 const main = async () => {
   // It writes: never against the hosted server or a real mailbox.
   if (!process.env.AGENT_EVAL_MCP_URL) {
@@ -244,13 +413,20 @@ const main = async () => {
   const before = await state(session, account.authorization)
   const pagesBefore = new Set(before.pages.map((p) => p.id))
   const schedulesBefore = new Set(Object.keys(before.schedules))
-  if (before.pages.some((p) => p.name?.toLowerCase().includes('coffee') || p.name?.toLowerCase().includes('demo'))) {
-    throw new Error('the account already has a coffee chat or demo page: remove it first')
+  if (before.pages.some((p) => SEEDED_PAGE.test(p.name ?? ''))) {
+    throw new Error('the account already has a page this eval seeds or makes: remove it first')
+  }
+  // The eval changes Work hours, and cleanup removes only what it added.
+  if (Object.keys(before.schedules).some((name) => name.toLowerCase() === 'work hours')) {
+    throw new Error('the account already has a Work hours schedule: remove it first')
   }
   try {
-    await conversationCreate(session, account.authorization, pagesBefore)
-    await conversationDelete(session, account)
-    await conversationDeleteWithBooking(session, account)
+    if (!process.env.UPDATE_ONLY) {
+      await conversationCreate(session, account.authorization, pagesBefore)
+      await conversationDelete(session, account)
+      await conversationDeleteWithBooking(session, account)
+    }
+    await conversationsUpdate(session, account)
     if (problems.length > 0) {
       fail(problems.join('; '))
     }

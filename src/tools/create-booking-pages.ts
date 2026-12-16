@@ -15,108 +15,53 @@ import {
   type BookingSchedule,
   type BookingSetError,
   type BookingSetOutcome,
-  WEEKDAYS,
-  type WeeklyHours,
 } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
-import { AUDIENCE_TO_STALWART, type BookingDeps, formatSchedule, LEFT_TO_WEB, MAX_SCHEDULES } from './booking-common.ts'
+import {
+  AUDIENCE_TO_STALWART,
+  approvalField,
+  audienceField,
+  type BookingDeps,
+  bookAheadField,
+  DAY_MS,
+  formatSchedule,
+  type HoursState,
+  hoursShape,
+  LEFT_TO_WEB,
+  lengthsField,
+  lengthsMs,
+  limitField,
+  minutesField,
+  minutesMs,
+  resolveHours,
+  slugField,
+  visibilityField,
+} from './booking-common.ts'
 import { formatPage } from './list-booking-pages.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
-const MINUTE_MS = 60_000
-const DAY_MS = 86_400_000
-
-const time = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/u, 'a 24-hour time like 09:00')
-  .describe('24-hour time, e.g. "09:00".')
-
-const weeklyWindow = z.object({
-  days: z.array(z.enum(WEEKDAYS)).min(1).max(7).describe('The weekdays these hours apply to.'),
-  from: time,
-  to: time,
-})
-
-const hoursShape = z
-  .union([
-    z
-      .object({
-        schedule: z
-          .string()
-          .trim()
-          .min(1)
-          .describe('An existing schedule’s name (any case), as list_booking_pages prints it.'),
-      })
-      .strict(),
-    z
-      .object({
-        scheduleName: z
-          .string()
-          .trim()
-          .min(1)
-          .max(100)
-          .optional()
-          .describe('Name for a new schedule, when no schedule has these hours. Default: the page’s name.'),
-        timeZone: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe('IANA time zone the hours are in, e.g. "Europe/Berlin". Default: the user’s time zone.'),
-        weekly: z
-          .array(weeklyWindow)
-          .min(1)
-          .max(14)
-          .describe('Weekly hours, e.g. [{ days: ["monday", …, "friday"], from: "09:00", to: "17:00" }].'),
-      })
-      .strict(),
-  ])
-  .describe(
-    'When people can book. { schedule: "<name>" } uses an existing schedule; { weekly: […] } reuses a schedule ' +
-      'with the same hours and zone, or creates one. Existing schedules are never changed. Left out: the ' +
-      'user’s default schedule, or at any time of day when there is none.'
-  )
-
-const minutesField = (what: string) => z.number().int().min(0).max(525_600).optional().describe(what)
-const limitField = (what: string) => z.number().int().min(1).max(1000).optional().describe(what)
-
 const pageShape = z.strictObject({
-  approval: z
-    .enum(['each_booking', 'none'])
-    .optional()
-    .describe('each_booking: every booking waits for the user’s approval. none: confirmed at once.'),
-  audience: z
-    .enum(['anyone_with_link', 'signed_in', 'organization'])
-    .describe(
-      'Who can book: anyone_with_link, signed_in (people signed in to this mail server) or organization ' +
-        '(people in the user’s organization).'
-    ),
-  bookAheadDays: z.number().int().min(1).max(3650).optional().describe('How many days ahead people can book.'),
-  bufferAfterMinutes: minutesField('Free time kept after each booking, in minutes.'),
-  bufferBeforeMinutes: minutesField('Free time kept before each booking, in minutes.'),
+  approval: approvalField.optional(),
+  audience: audienceField,
+  bookAheadDays: bookAheadField.optional().describe('How many days ahead people can book.'),
+  bufferAfterMinutes: minutesField('Free time kept after each booking, in minutes.').optional(),
+  bufferBeforeMinutes: minutesField('Free time kept before each booking, in minutes.').optional(),
   description: z.string().trim().min(1).max(2000).optional().describe('Shown to bookers on the page.'),
-  hours: hoursShape.optional(),
-  lengths: z
-    .array(z.number().int().min(5).max(1440))
-    .min(1)
-    .max(8)
+  hours: hoursShape
     .optional()
-    .describe('Meeting lengths in minutes the booker picks from, e.g. [15, 30].'),
-  maxPerDay: limitField('Most bookings a day through this page.'),
-  maxPerMonth: limitField('Most bookings a month through this page.'),
-  maxPerWeek: limitField('Most bookings a week through this page.'),
+    .describe(
+      'When people can book. { schedule: "<name>" } uses an existing schedule; { weekly: […] } reuses a ' +
+        'schedule with the same hours and zone, or creates one. Existing schedules are never changed. Left ' +
+        'out: the user’s default schedule, or at any time of day when there is none.'
+    ),
+  lengths: lengthsField.optional(),
+  maxPerDay: limitField('Most bookings a day through this page.').optional(),
+  maxPerMonth: limitField('Most bookings a month through this page.').optional(),
+  maxPerWeek: limitField('Most bookings a week through this page.').optional(),
   name: z.string().trim().min(1).max(200).describe('The page’s title, e.g. "Coffee chat".'),
-  noticeMinutes: minutesField('Least notice a booking needs, in minutes (a day is 1440).'),
-  slug: z
-    .string()
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/u, 'lowercase letters, digits and dashes, e.g. coffee-chat')
-    .max(100)
-    .optional()
-    .describe('The link’s last part, e.g. "coffee-chat". Default: made from the name.'),
-  visibility: z
-    .enum(['listed', 'unlisted'])
-    .optional()
-    .describe('listed: shown on the user’s booking profile. unlisted: found only through its link.'),
+  noticeMinutes: minutesField('Least notice a booking needs, in minutes (a day is 1440).').optional(),
+  slug: slugField.optional().describe('The link’s last part, e.g. "coffee-chat". Default: made from the name.'),
+  visibility: visibilityField.optional(),
 })
 
 const createBookingPagesShape = {
@@ -126,7 +71,11 @@ const createBookingPagesShape = {
 const createBookingPagesInput = z.object(createBookingPagesShape)
 type CreateBookingPagesArgs = z.infer<typeof createBookingPagesInput>
 type PageArgs = CreateBookingPagesArgs['pages'][number]
-type WeeklyArgs = Extract<NonNullable<PageArgs['hours']>, { weekly: unknown }>
+
+interface PlanState extends HoursState {
+  // Slugs on existing pages and on earlier pages of this call.
+  slugs: Map<string, string>
+}
 
 const COMBINING_MARKS_RE = /[\u0300-\u036f]/gu
 const NOT_SLUG_RE = /[^a-z0-9]+/gu
@@ -144,29 +93,6 @@ export const slugFromName = (name: string): string =>
     .slice(0, 100)
     .replace(TRAILING_DASHES_RE, '')
 
-// The IANA name in its canonical spelling ("europe/berlin" → "Europe/Berlin"),
-// or null for something that is not a zone.
-const canonicalZone = (zone: string): string | null => {
-  try {
-    return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone
-  } catch {
-    return null
-  }
-}
-
-// Weekly hours in one order, so equal hours compare equal.
-const canonical = (hours: WeeklyHours[]): string =>
-  JSON.stringify(
-    hours
-      .map((w) => ({ days: WEEKDAYS.filter((d) => w.days.includes(d)), end: w.end, start: w.start }))
-      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-  )
-
-const listSchedules = (schedules: BookingSchedule[]): string =>
-  schedules.length === 0
-    ? 'The user has no schedules yet; pass weekly hours instead.'
-    : `Schedules: ${schedules.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`
-
 interface Planned {
   create: BookingPageCreate
   // The fields left to Stalwart's defaults, in the user's words.
@@ -176,79 +102,6 @@ interface Planned {
 }
 
 type PlanOutcome = { ok: true; planned: Planned } | { ok: false; reason: string }
-
-interface PlanState {
-  accountZone: string
-  // The profile's schedules plus those this call adds.
-  schedules: BookingSchedule[]
-  // Slugs on existing pages and on earlier pages of this call.
-  slugs: Map<string, string>
-}
-
-const resolveHours = (
-  args: PageArgs,
-  state: PlanState
-):
-  | { ok: true; schedule: string | undefined; newSchedule: BookingSchedule | null; reused: string | null }
-  | { ok: false; reason: string } => {
-  const hours = args.hours
-  if (!hours) {
-    return { newSchedule: null, ok: true, reused: null, schedule: undefined }
-  }
-  if ('schedule' in hours) {
-    const wanted = hours.schedule.toLowerCase()
-    const found = state.schedules.find((s) => s.name.toLowerCase() === wanted)
-    if (!found) {
-      return { ok: false, reason: `no schedule named ${hours.schedule}. ${listSchedules(state.schedules)}` }
-    }
-    return { newSchedule: null, ok: true, reused: null, schedule: found.name }
-  }
-  return resolveWeekly(args, hours, state)
-}
-
-const resolveWeekly = (
-  args: PageArgs,
-  hours: WeeklyArgs,
-  state: PlanState
-):
-  | { ok: true; schedule: string; newSchedule: BookingSchedule | null; reused: string | null }
-  | { ok: false; reason: string } => {
-  const zone = canonicalZone(hours.timeZone ?? state.accountZone)
-  if (!zone) {
-    return { ok: false, reason: `${hours.timeZone} is not a time zone; pass an IANA name such as Europe/Berlin.` }
-  }
-  const bad = hours.weekly.find((w) => w.from >= w.to)
-  if (bad) {
-    return { ok: false, reason: `hours from ${bad.from} to ${bad.to} end before they start.` }
-  }
-  const weeklyHours: WeeklyHours[] = hours.weekly.map((w) => ({ days: w.days, end: w.to, start: w.from }))
-  const same = state.schedules.find(
-    (s) => (s.timeZone ?? state.accountZone) === zone && canonical(s.weeklyHours) === canonical(weeklyHours)
-  )
-  if (same) {
-    return { newSchedule: null, ok: true, reused: same.name, schedule: same.name }
-  }
-  const name = hours.scheduleName ?? args.name
-  const taken = state.schedules.find((s) => s.name.toLowerCase() === name.toLowerCase())
-  if (taken) {
-    return {
-      ok: false,
-      reason:
-        `a schedule named ${taken.name} already has other hours (${formatSchedule(taken)}), and schedules are ` +
-        `never changed here. Pass hours { schedule: "${taken.name}" } to use it, or another scheduleName.`,
-    }
-  }
-  if (state.schedules.length >= MAX_SCHEDULES) {
-    return {
-      ok: false,
-      reason:
-        `the user already has ${state.schedules.length} schedules, the most the mail server keeps, so no new ` +
-        `one can be made. Pass hours { schedule: "<name>" } to use one. ${listSchedules(state.schedules)}`,
-    }
-  }
-  const newSchedule: BookingSchedule = { name, timeZone: zone, weeklyHours }
-  return { newSchedule, ok: true, reused: null, schedule: name }
-}
 
 const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[]): PlanOutcome => {
   const slug = args.slug ?? slugFromName(args.name)
@@ -265,7 +118,7 @@ const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[
         : `the slug ${slug} is already used by ${holder}, earlier in this call. Pass another slug.`,
     }
   }
-  const hours = resolveHours(args, state)
+  const hours = resolveHours(args.hours, args.name, state)
   if (!hours.ok) {
     return hours
   }
@@ -283,22 +136,21 @@ const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[
   note(args.maxPerDay === undefined && args.maxPerWeek === undefined && args.maxPerMonth === undefined, 'limits')
   note(args.approval === undefined, 'approval')
   note(args.visibility === undefined, 'visibility')
-  const ms = (minutes: number | undefined) => (minutes === undefined ? undefined : minutes * MINUTE_MS)
   const create: BookingPageCreate = {
     audience: AUDIENCE_TO_STALWART[args.audience],
     name: args.name,
     settings: {
       bookAheadMs: args.bookAheadDays === undefined ? undefined : args.bookAheadDays * DAY_MS,
-      bufferAfterMs: ms(args.bufferAfterMinutes),
-      bufferBeforeMs: ms(args.bufferBeforeMinutes),
+      bufferAfterMs: minutesMs(args.bufferAfterMinutes),
+      bufferBeforeMs: minutesMs(args.bufferBeforeMinutes),
       maxPerDay: args.maxPerDay,
       maxPerMonth: args.maxPerMonth,
       maxPerWeek: args.maxPerWeek,
-      noticeMs: ms(args.noticeMinutes),
+      noticeMs: minutesMs(args.noticeMinutes),
     },
     slug,
     ...(args.description ? { description: args.description } : {}),
-    ...(args.lengths ? { durationsMs: [...new Set(args.lengths)].map((m) => m * MINUTE_MS) } : {}),
+    ...(args.lengths ? { durationsMs: lengthsMs(args.lengths) } : {}),
     ...(args.approval ? { requireApproval: args.approval === 'each_booking' } : {}),
     ...(hours.schedule ? { schedule: hours.schedule } : {}),
     ...(args.visibility ? { visibility: args.visibility } : {}),
@@ -522,7 +374,8 @@ export const registerCreateBookingPages = (server: McpServer, deps: BookingDeps,
         'time on the user’s calendar: before creating one, show the user its settings and get their yes, ' +
         'unless they themselves said anyone may book; once for the whole batch. If the ' +
         'user’s booking profile is off (list_booking_pages says so), creating turns it on, which reopens ' +
-        'their other active pages too: say so when asking.',
+        'their other active pages too: say so when asking. To change a page that exists, use ' +
+        'update_booking_pages.',
       inputSchema: z.object(createBookingPagesShape),
       title: 'Create booking pages',
     },

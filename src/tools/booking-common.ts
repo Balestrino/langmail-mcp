@@ -4,14 +4,19 @@
 // account at all, which decides whether those tools are offered
 // (mcp/handler.ts).
 
+import { z } from 'zod'
+
 import { type AccountTimeZoneResolver } from '../caldav/account-settings.ts'
 import {
   type BookingPageRecord,
   type BookingPagesCreate,
   type BookingPagesCreateResult,
+  type BookingPagesUpdate,
   type BookingProfileRecord,
   type BookingRecord,
   type BookingSchedule,
+  type BookingScheduleChange,
+  type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
   type BookingStatusChange,
@@ -22,12 +27,15 @@ import {
   bookingPagesCreate,
   bookingPagesDestroy,
   bookingPagesGet,
+  bookingPagesUpdate,
   bookingProfileEnable,
   bookingProfileGet,
+  bookingScheduleUpdate,
   bookingsGet,
   bookingsQuery,
   bookingsSetStatus,
   type JmapLive,
+  WEEKDAYS,
   type WeeklyHours,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
@@ -44,6 +52,10 @@ export interface BookingDeps {
   setStatus: (token: string, changes: BookingStatusChange[]) => Promise<BookingSetResult>
   // The account's time zone, or null for UTC.
   timeZone: (token: string) => Promise<string | null>
+  updatePages: (token: string, request: BookingPagesUpdate) => Promise<BookingPagesCreateResult>
+  // Replaces the weekly hours (and the zone, when given) of a schedule on
+  // the profile; its date overrides and time off stay.
+  updateSchedule: (token: string, change: BookingScheduleChange) => Promise<BookingSetError | null>
 }
 
 export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneResolver): BookingDeps => {
@@ -61,6 +73,8 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
     pages: async (token) => bookingPagesGet(await call(token)),
     setStatus: async (token, changes) => bookingsSetStatus(await call(token), changes),
     timeZone: resolveTimeZone,
+    updatePages: async (token, request) => bookingPagesUpdate(await call(token), request),
+    updateSchedule: async (token, change) => bookingScheduleUpdate(await call(token), change),
   }
 }
 
@@ -279,4 +293,209 @@ export const resolvePage = (pages: BookingPageRecord[], wanted: string): PageMat
     }
   }
   return { ok: false, text: `No booking page named ${wanted}. ${listPagesInline(pages)}` }
+}
+
+// --- What the page writers share -----------------------------------------
+
+const time = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/u, 'a 24-hour time like 09:00')
+  .describe('24-hour time, e.g. "09:00".')
+
+const weeklyWindow = z.object({
+  days: z.array(z.enum(WEEKDAYS)).min(1).max(7).describe('The weekdays these hours apply to.'),
+  from: time,
+  to: time,
+})
+
+export const weeklyShape = z
+  .array(weeklyWindow)
+  .min(1)
+  .max(14)
+  .describe('Weekly hours, e.g. [{ days: ["monday", …, "friday"], from: "09:00", to: "17:00" }].')
+
+export const timeZoneShape = z.string().trim().min(1)
+
+export const hoursShape = z.union([
+  z
+    .object({
+      schedule: z
+        .string()
+        .trim()
+        .min(1)
+        .describe('An existing schedule’s name (any case), as list_booking_pages prints it.'),
+    })
+    .strict(),
+  z
+    .object({
+      scheduleName: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('Name for a new schedule, when no schedule has these hours. Default: the page’s name.'),
+      timeZone: timeZoneShape
+        .optional()
+        .describe('IANA time zone the hours are in, e.g. "Europe/Berlin". Default: the user’s time zone.'),
+      weekly: weeklyShape,
+    })
+    .strict(),
+])
+
+export type HoursArgs = z.infer<typeof hoursShape>
+type WeeklyArgs = Extract<HoursArgs, { weekly: unknown }>
+export type WeeklyWindowArgs = z.infer<typeof weeklyWindow>
+
+export const minutesField = (what: string) => z.number().int().min(0).max(525_600).describe(what)
+export const limitField = (what: string) => z.number().int().min(1).max(1000).describe(what)
+export const bookAheadField = z.number().int().min(1).max(3650)
+export const lengthsField = z
+  .array(z.number().int().min(5).max(1440))
+  .min(1)
+  .max(8)
+  .describe('Meeting lengths in minutes the booker picks from, e.g. [15, 30].')
+export const approvalField = z
+  .enum(['each_booking', 'none'])
+  .describe('each_booking: every booking waits for the user’s approval. none: confirmed at once.')
+export const visibilityField = z
+  .enum(['listed', 'unlisted'])
+  .describe('listed: shown on the user’s booking profile. unlisted: found only through its link.')
+export const audienceField = z
+  .enum(['anyone_with_link', 'signed_in', 'organization'])
+  .describe(
+    'Who can book: anyone_with_link, signed_in (people signed in to this mail server) or organization ' +
+      '(people in the user’s organization).'
+  )
+export const slugField = z
+  .string()
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/u, 'lowercase letters, digits and dashes, e.g. coffee-chat')
+  .max(100)
+
+const MINUTE_MS = 60_000
+export const DAY_MS = 86_400_000
+
+// Minutes as Stalwart takes them: no time is null, since it refuses a zero
+// duration.
+export const minutesMs = (value: number | undefined): number | null | undefined => {
+  if (value === undefined) {
+    return undefined
+  }
+  return value === 0 ? null : value * MINUTE_MS
+}
+
+export const lengthsMs = (lengths: number[]): number[] => [...new Set(lengths)].map((m) => m * MINUTE_MS)
+
+// The IANA name in its canonical spelling ("europe/berlin" → "Europe/Berlin"),
+// or null for something that is not a zone.
+export const canonicalZone = (zone: string): string | null => {
+  try {
+    return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone
+  } catch {
+    return null
+  }
+}
+
+// Weekly hours in one order, so equal hours compare equal.
+const canonical = (hours: WeeklyHours[]): string =>
+  JSON.stringify(
+    hours
+      .map((w) => ({ days: WEEKDAYS.filter((d) => w.days.includes(d)), end: w.end, start: w.start }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+  )
+
+export const listSchedules = (schedules: BookingSchedule[]): string =>
+  schedules.length === 0
+    ? 'The user has no schedules yet; pass weekly hours instead.'
+    : `Schedules: ${schedules.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`
+
+// Weekly hours as given, or why they cannot be.
+export const toWeeklyHours = (
+  weekly: WeeklyWindowArgs[]
+): { ok: true; hours: WeeklyHours[] } | { ok: false; reason: string } => {
+  const bad = weekly.find((w) => w.from >= w.to)
+  if (bad) {
+    return { ok: false, reason: `hours from ${bad.from} to ${bad.to} end before they start.` }
+  }
+  return { hours: weekly.map((w) => ({ days: w.days, end: w.to, start: w.from })), ok: true }
+}
+
+export interface HoursState {
+  accountZone: string
+  // The profile's schedules plus those this call adds.
+  schedules: BookingSchedule[]
+}
+
+export type HoursOutcome =
+  | { ok: true; schedule: string | undefined; newSchedule: BookingSchedule | null; reused: string | null }
+  | { ok: false; reason: string }
+
+// A page's hours as a schedule name: an existing one by name, one with the
+// same weekly hours and zone, or a new one, which joins `state.schedules`
+// only once the caller accepts the page. An existing schedule is never
+// changed. `pageName` names a new schedule when the hours give no name; with
+// `freeName`, a default name another schedule holds gets a number ("Coffee
+// chat 2") instead of refusing the page.
+export const resolveHours = (
+  hours: HoursArgs | undefined,
+  pageName: string,
+  state: HoursState,
+  freeName = false
+): HoursOutcome => {
+  if (!hours) {
+    return { newSchedule: null, ok: true, reused: null, schedule: undefined }
+  }
+  if ('schedule' in hours) {
+    const wanted = hours.schedule.toLowerCase()
+    const found = state.schedules.find((s) => s.name.toLowerCase() === wanted)
+    if (!found) {
+      return { ok: false, reason: `no schedule named ${hours.schedule}. ${listSchedules(state.schedules)}` }
+    }
+    return { newSchedule: null, ok: true, reused: null, schedule: found.name }
+  }
+  return resolveWeekly(hours, pageName, state, freeName)
+}
+
+const nameTaken = (state: HoursState, name: string): BookingSchedule | undefined =>
+  state.schedules.find((s) => s.name.toLowerCase() === name.toLowerCase())
+
+const resolveWeekly = (hours: WeeklyArgs, pageName: string, state: HoursState, freeName: boolean): HoursOutcome => {
+  const zone = canonicalZone(hours.timeZone ?? state.accountZone)
+  if (!zone) {
+    return { ok: false, reason: `${hours.timeZone} is not a time zone; pass an IANA name such as Europe/Berlin.` }
+  }
+  const weekly = toWeeklyHours(hours.weekly)
+  if (!weekly.ok) {
+    return weekly
+  }
+  const same = state.schedules.find(
+    (s) => (s.timeZone ?? state.accountZone) === zone && canonical(s.weeklyHours) === canonical(weekly.hours)
+  )
+  if (same) {
+    return { newSchedule: null, ok: true, reused: same.name, schedule: same.name }
+  }
+  let name = hours.scheduleName ?? pageName
+  if (freeName && !hours.scheduleName) {
+    for (let n = 2; nameTaken(state, name); n += 1) {
+      name = `${pageName} ${n}`
+    }
+  }
+  const taken = nameTaken(state, name)
+  if (taken) {
+    return {
+      ok: false,
+      reason:
+        `a schedule named ${taken.name} already has other hours (${formatSchedule(taken)}), and schedules are ` +
+        `never changed here. Pass hours { schedule: "${taken.name}" } to use it, or another scheduleName.`,
+    }
+  }
+  if (state.schedules.length >= MAX_SCHEDULES) {
+    return {
+      ok: false,
+      reason:
+        `the user already has ${state.schedules.length} schedules, the most the mail server keeps, so no new ` +
+        `one can be made. Pass hours { schedule: "<name>" } to use one. ${listSchedules(state.schedules)}`,
+    }
+  }
+  return { newSchedule: { name, timeZone: zone, weeklyHours: weekly.hours }, ok: true, reused: null, schedule: name }
 }

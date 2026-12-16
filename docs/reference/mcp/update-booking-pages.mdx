@@ -1,0 +1,85 @@
+---
+title: "update_booking_pages"
+description: "Change only what the user asks on booking pages: lengths, hours, notice, buffers, limits, approval, audience, pause, rename or a new link. Reports each change from what to what."
+keywords: ["update_booking_pages", "booking page", "booking link", "scheduling link", "pause booking page", "rename booking page", "mcp tool"]
+---
+
+Changes booking pages the user names: one entry per page, up to 25, each with only the settings to change. Everything left out stays exactly as it was, including the settings this tool does not take. The result says, per page, what changed from what to what, in the words [`list_booking_pages`](/reference/mcp/list-booking-pages) prints, and gives the page's link.
+
+Settings are in the user's units, as [`create_booking_pages`](/reference/mcp/create-booking-pages) takes them: lengths, notice and buffers in minutes, how far ahead in days. A list given (`lengths`) replaces the old one. `null` removes a limit, how far ahead people can book, or the description; `0` minutes is no notice or no buffer.
+
+A page is named by its name (any case) or its slug. A page not found refuses that entry and lists every page; a page named twice in one call, or an entry with nothing to change, is refused too.
+
+`newName` renames the page and keeps its link. `newSlug` moves the link at once: the old link stops working, with no redirect, so anyone who has it can no longer book. The description tells the agent to confirm a new slug with the user first, and to confirm before opening a page to `anyone_with_link`, unless the user said anyone may book. A slug another page has refuses that entry.
+
+`status` pauses a page (`paused`: its link shows it as not available) or opens it again (`open`). If the mail server keeps a page paused when it is opened, which it does when the account may not publish pages anyone with the link can book, the result says so. If the user's booking profile is off, no page link works, and the result says that too; this tool does not turn the profile on.
+
+`hours` moves only this page. `{ "schedule": "<name>" }` puts it on an existing schedule; weekly hours put it on a schedule with the same hours in the same time zone, or on a new one. No schedule is ever changed here, so other pages keep their hours; the old schedule stays as it was, also when no page uses it any more. A new schedule is named `scheduleName`, or after the page; when another schedule already has that name, a number is added (`Coffee chat 2`). A mail server keeps at most 10 schedules. To change a schedule's own hours, for every page that uses it, use [`update_booking_schedule`](/reference/mcp/update-booking-schedule).
+
+The tool is an account write and is offered at Change, never send and Everything, only when the mail server has booking pages for the account. The result ends with the settings this tool does not take, which the user changes in the mail server's web interface.
+
+## Parameters
+
+<ParamField body="pages" type="object[]" required>
+  One entry per page, 1 to 25. A key the tool does not take is refused.
+
+  <Expandable title="entry">
+    <ParamField body="page" type="string" required>The page to change: its name (any case) or slug.</ParamField>
+    <ParamField body="newName" type="string">A new title. The link stays the same.</ParamField>
+    <ParamField body="newSlug" type="string">A new last part for the link: lowercase letters, digits and dashes. The old link stops working at once.</ParamField>
+    <ParamField body="status" type="string">`open` or `paused`.</ParamField>
+    <ParamField body="description" type="string | null">Shown to bookers; `null` removes it.</ParamField>
+    <ParamField body="lengths" type="integer[]">Meeting lengths in minutes (5 to 1440 each), 1 to 8 of them; replaces the page's lengths.</ParamField>
+    <ParamField body="hours" type="object">`{ "schedule": "<name>" }` or `{ "weekly": [{ "days": ["monday", …], "from": "10:00", "to": "16:00" }], "timeZone": "Europe/Berlin", "scheduleName": "Coffee mornings" }`.</ParamField>
+    <ParamField body="noticeMinutes" type="integer">Least notice a booking needs, in minutes; `0` for none.</ParamField>
+    <ParamField body="bufferBeforeMinutes" type="integer">Free time kept before each booking, in minutes; `0` for none.</ParamField>
+    <ParamField body="bufferAfterMinutes" type="integer">Free time kept after each booking, in minutes; `0` for none.</ParamField>
+    <ParamField body="bookAheadDays" type="integer | null">How many days ahead people can book; `null` for no limit.</ParamField>
+    <ParamField body="maxPerDay" type="integer | null">Most bookings a day through this page; `null` removes the limit.</ParamField>
+    <ParamField body="maxPerWeek" type="integer | null">Most bookings a week; `null` removes the limit.</ParamField>
+    <ParamField body="maxPerMonth" type="integer | null">Most bookings a month; `null` removes the limit.</ParamField>
+    <ParamField body="approval" type="string">`each_booking` or `none`.</ParamField>
+    <ParamField body="audience" type="string">`anyone_with_link`, `signed_in` or `organization`.</ParamField>
+    <ParamField body="visibility" type="string">`listed` or `unlisted`.</ParamField>
+  </Expandable>
+</ParamField>
+
+## Example
+
+```json Call
+{
+  "pages": [
+    { "page": "Intro call", "lengths": [45], "approval": "each_booking" },
+    { "page": "consulting", "status": "paused" }
+  ]
+}
+```
+
+```text Result
+Updated 2 of 2 booking page(s).
+
+1. Intro call (slug: intro-call): updated
+   lengths: 30 min, 60 min → 45 min
+   approval: bookings are confirmed at once → each booking waits for the user’s approval
+   link: https://mail.example.com/book/example.com/alex/intro-call
+
+2. Consulting (slug: consulting): updated
+   active: open for bookings → paused: the link shows the page as not available
+   link: https://mail.example.com/book/example.com/alex/consulting
+
+Seats, team pages, templates, the target calendar, reminders, private links, start and end dates, slot interval, date overrides and time off are not set here: the user changes them in the mail server’s web interface, Account › Scheduling › Booking Pages.
+```
+
+## Errors
+
+An entry that is not applied gets a line saying why, and the call is an error only when no page was updated:
+
+- `No booking page named <name>. Booking pages: …`, with each page's slug.
+- `no setting to change was given; list_booking_pages shows its current settings.`
+- `<name> is named twice in this call; put all its changes in one entry.`
+- `the slug <slug> is already used by the page <name>. Pass another.`
+- `no schedule named <name>. Schedules: …`, with each schedule's hours.
+- `a schedule named <name> already has other hours (…), and schedules are never changed here. …`, for a `scheduleName` that is taken.
+- `the mail server refused its new schedule: …`
+- `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`
+- `this account may not publish pages that anyone with the link can book. …`

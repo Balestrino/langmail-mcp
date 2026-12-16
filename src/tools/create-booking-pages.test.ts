@@ -71,6 +71,15 @@ describe('createBookingPages', () => {
     expect(txt).toEndWith('Account › Scheduling › Booking Pages.')
   })
 
+  test('sends no notice or buffer as none, since the mail server refuses a zero duration', async () => {
+    const { deps, writes } = setup()
+    await createBookingPages(deps, {
+      args: { pages: [{ ...coffee, bufferBeforeMinutes: 0, hours: undefined, noticeMinutes: 0 }] },
+      token: 't',
+    })
+    expect(writes.created[0]?.pages.get('0')?.settings).toMatchObject({ bufferBeforeMs: null, noticeMs: null })
+  })
+
   test('makes a new schedule named after the page, in the user’s zone, when none has those hours', async () => {
     const { deps, writes } = setup()
     const txt = text(
