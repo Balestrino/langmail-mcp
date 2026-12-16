@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test'
 
 import { type BookingSchedule } from '../jmap/index.ts'
 import { MAX_SCHEDULES } from './booking-common.ts'
+import { slugFromName } from './booking-form.ts'
 import { emptyWrites, fakeBookingDeps, page, profile } from './booking-test-fixtures.ts'
-import { createBookingPages, slugFromName } from './create-booking-pages.ts'
+import { createBookingPages } from './create-booking-pages.ts'
 
 const weekdays: BookingSchedule = {
   name: 'Work hours',
@@ -317,5 +318,34 @@ describe('createBookingPages', () => {
     )
     expect(txt).toContain('1. A: not created: hours from 17:00 to 09:00 end before they start.')
     expect(txt).toContain('2. B: not created: Mars/Olympus is not a time zone')
+  })
+
+  test('creates a page with locations and questions, and says when video has no provider', async () => {
+    const { deps, writes } = setup()
+    const result = await createBookingPages(deps, {
+      args: {
+        pages: [
+          {
+            ...coffee,
+            hours: undefined,
+            locations: [{ address: 'Example Street 1, Berlin', type: 'in_person' }, { type: 'video' }],
+            questions: [{ label: 'Team size', options: ['1-10', '11-50'], required: true, type: 'dropdown' }],
+          },
+        ],
+      },
+      token: 't',
+    })
+    expect(result.isError).toBeUndefined()
+    const create = writes.created[0]?.pages.get('0')
+    expect(create?.questions).toEqual([
+      { key: 'team-size', kind: 'dropdown', label: 'Team size', options: ['1-10', '11-50'], raw: {}, required: true },
+    ])
+    expect(create?.locations?.map((l) => l.key)).toEqual(['in-person', 'video'])
+    const txt = text(result)
+    expect(txt).toContain(
+      '   locations: in person at Example Street 1, Berlin; video (the user’s default provider)\n' +
+        '   questions: Team size (dropdown: 1-10 / 11-50, required)'
+    )
+    expect(txt).toContain('   the account has no video provider, so bookers of the video location get no meeting link')
   })
 })

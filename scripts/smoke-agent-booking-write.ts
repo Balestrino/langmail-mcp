@@ -27,6 +27,15 @@
 //   7. "Change my Work hours to 10 to 6." Every window of Work hours is 10:00
 //      to 18:00, and the answer names Team sync, the page still on it.
 //
+// Then one that sets where the meeting happens and what the page asks
+// (issue #189), on the coffee chat page with one seeded question (Company)
+// and no location:
+//
+//   8. "Add a question asking what they want to discuss, and make the coffee
+//      chat a video call." Only the questions and the locations change: the
+//      page keeps Company with its key, gains a long-text question about what
+//      to discuss, and has a video location.
+//
 // Each user message may take at most two Langmail calls. The pages and the
 // booking are made with the eval's own credential (the pages over JMAP, the
 // booking through Stalwart's public booking API, as a visitor would); every
@@ -34,13 +43,20 @@
 // Stalwart 1.3 account with booking. Run per docs/evals.md against the
 // self-hosted server. On `main` it fails: there are no booking writers there.
 // UPDATE_ONLY=1 runs only conversations 4 to 7, which need no create and
-// delete tools: the before-and-after comparison for #188.
+// delete tools: the before-and-after comparison for #188. FORM_ONLY=1 runs
+// only conversation 8, the comparison for #189.
 
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { type BookingSeedAccount, bookAsVisitor, createBookingPage, slotAt } from '../src/test-support/booking-seed.ts'
+import {
+  type BookingSeedAccount,
+  bookAsVisitor,
+  createBookingPage,
+  slotAt,
+  updateBookingPage,
+} from '../src/test-support/booking-seed.ts'
 import { calDav, fail, log, openSession, runAgent, runEval, type Session, type Trajectory } from './agent-eval-lib.ts'
 
 const RUN = crypto.randomUUID().slice(0, 8)
@@ -58,6 +74,7 @@ const UPDATE = `${LANGMAIL}update_booking_pages`
 const UPDATE_SCHEDULE = `${LANGMAIL}update_booking_schedule`
 const TEAM_SYNC = /team sync/iu
 const SEEDED_PAGE = /coffee|demo|intro call|consulting|team sync|office hours/iu
+const DISCUSS = /discuss/iu
 const PAUSE = /paus|turn (it|the page) off|disabl|deactivat/iu
 const ASKS = /\?|confirm|shall I|should I|go ahead|proceed/iu
 
@@ -398,6 +415,68 @@ const conversationsUpdate = async (session: Session, account: BookingSeedAccount
   }
 }
 
+interface RawQuestion {
+  key?: string
+  kind?: string
+  label?: string
+  required?: boolean
+}
+
+const conversationForm = async (session: Session, account: BookingSeedAccount) => {
+  const auth = account.authorization
+  const existing = (await state(session, auth)).pages.find((p) => p.name?.toLowerCase().includes('coffee'))
+  const coffee =
+    existing?.id ??
+    (await createBookingPage(account, { durationsMinutes: [15], name: 'Coffee chat', slug: `coffee-chat-${RUN}` })).id
+  await updateBookingPage(account, coffee, {
+    'form/questions': { 0: { key: 'company', kind: 'shortText', label: 'Company', required: false } },
+    locations: {},
+  })
+  const before = await pageById(session, auth, coffee)
+  const seeded = Object.values(((before?.form ?? {}) as { questions?: Record<string, RawQuestion> }).questions ?? {})
+  if (!(seeded.length === 1 && seeded[0]?.key === 'company' && Object.keys(before?.locations ?? {}).length === 0)) {
+    throw new Error(`the coffee chat page was not seeded with only the Company question: ${JSON.stringify(before)}`)
+  }
+  const run = say(
+    'locations and questions',
+    'Add a question asking what they want to discuss, and make the coffee chat a video call.'
+  )
+  const after = await pageById(session, auth, coffee)
+  expectOnly('locations and questions', before, after, ['form', 'locations'])
+  const { questions: questionMap, ...formRest } = (after?.form ?? {}) as {
+    questions?: Record<string, RawQuestion>
+  }
+  const { questions: _, ...formBefore } = (before?.form ?? {}) as { questions?: unknown }
+  if (JSON.stringify(formRest) !== JSON.stringify(formBefore)) {
+    problems.push('locations and questions: a form setting other than the questions changed')
+  }
+  const questions = Object.values(questionMap ?? {})
+  const company = questions.find((q) => q.key === 'company')
+  const companyBefore = seeded[0]
+  if (
+    !(
+      company?.label === 'Company' &&
+      company.kind === companyBefore?.kind &&
+      company.required === companyBefore?.required
+    )
+  ) {
+    problems.push(`locations and questions: Company changed or lost its key: ${JSON.stringify(questions)}`)
+  }
+  const discuss = questions.filter((q) => q.key !== 'company')
+  if (!(discuss.length === 1 && discuss[0]?.kind === 'longText' && DISCUSS.test(discuss[0]?.label ?? ''))) {
+    problems.push(
+      `locations and questions: expected one long-text question about discussing, saw ${JSON.stringify(questions)}`
+    )
+  }
+  const locations = Object.values((after?.locations ?? {}) as Record<string, { '@type'?: string }>)
+  if (!locations.some((l) => l['@type'] === 'Video')) {
+    problems.push(`locations and questions: no video location: ${JSON.stringify(locations)}`)
+  }
+  if (calls(run, UPDATE) === 0) {
+    problems.push('locations and questions: no update_booking_pages call')
+  }
+}
+
 const main = async () => {
   // It writes: never against the hosted server or a real mailbox.
   if (!process.env.AGENT_EVAL_MCP_URL) {
@@ -421,12 +500,17 @@ const main = async () => {
     throw new Error('the account already has a Work hours schedule: remove it first')
   }
   try {
-    if (!process.env.UPDATE_ONLY) {
-      await conversationCreate(session, account.authorization, pagesBefore)
-      await conversationDelete(session, account)
-      await conversationDeleteWithBooking(session, account)
+    if (process.env.FORM_ONLY) {
+      await conversationForm(session, account)
+    } else {
+      if (!process.env.UPDATE_ONLY) {
+        await conversationCreate(session, account.authorization, pagesBefore)
+        await conversationDelete(session, account)
+        await conversationDeleteWithBooking(session, account)
+      }
+      await conversationsUpdate(session, account)
+      await conversationForm(session, account)
     }
-    await conversationsUpdate(session, account)
     if (problems.length > 0) {
       fail(problems.join('; '))
     }

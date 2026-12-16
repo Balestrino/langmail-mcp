@@ -11,6 +11,7 @@ Each page has its name, slug and public link, and every setting [`create_booking
 - its description, if it has one, and its meeting lengths in minutes;
 - its hours: the schedule it takes them from, or the default schedule, or none (then it can be booked at any time of day, every day);
 - the least notice a booking needs, the buffers kept free before and after each booking, how far ahead people can book, and the most bookings a day, week and month;
+- where the meeting happens (in person, at the booker's address, by phone, by video with the provider or link, or a custom text) and the questions the booker answers, with their type, choices and whether they are required;
 - whether each booking waits for the user's approval;
 - its audience: `anyone_with_link`, `signed_in` (people signed in to the mail server) or `organization`;
 - its visibility: `listed` on the user's booking profile, or `unlisted` (only people given the link find it);
@@ -43,6 +44,8 @@ None.
    book ahead: up to 60 days
    limits: 3 a day
    approval: each booking waits for the user’s approval
+   locations: video (the user’s default provider); phone: the user calls the booker
+   questions: What is it about? (short_text, required)
    audience: anyone_with_link (anyone who has the link can book)
    visibility: listed (on the user’s booking profile)
    active: open for bookings
@@ -57,6 +60,8 @@ None.
    book ahead: up to 14 days
    limits: none
    approval: bookings are confirmed at once
+   locations: Office: in person at Example Street 1, Berlin
+   questions: none
    audience: signed_in (only people signed in to this mail server can book)
    visibility: unlisted (only people given the link find it)
    paused: the link shows the page as not available

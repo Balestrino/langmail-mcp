@@ -15,6 +15,7 @@ import {
   type BookingSchedule,
   type BookingSetError,
   type BookingSetOutcome,
+  type VideoProviderRecord,
 } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
 import {
@@ -39,6 +40,18 @@ import {
   slugField,
   visibilityField,
 } from './booking-common.ts'
+import {
+  type FormPlan,
+  LOCATIONS_TEXT,
+  locationsField,
+  namesOf,
+  needsProviders,
+  planForm,
+  providerNames,
+  QUESTIONS_TEXT,
+  questionsField,
+  readProviders,
+} from './booking-form.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const REMOVES = 'null removes it.'
@@ -71,6 +84,7 @@ const changeShape = z.strictObject({
         'schedule, so other pages keep their hours.'
     ),
   lengths: lengthsField.optional().describe('Meeting lengths in minutes, e.g. [45]; replaces the page’s lengths.'),
+  locations: locationsField.optional().describe(`${LOCATIONS_TEXT} Replaces the page’s locations; [] removes them.`),
   maxPerDay: limitField(`Most bookings a day through this page; ${REMOVES}`).nullable().optional(),
   maxPerMonth: limitField(`Most bookings a month through this page; ${REMOVES}`).nullable().optional(),
   maxPerWeek: limitField(`Most bookings a week through this page; ${REMOVES}`).nullable().optional(),
@@ -87,6 +101,7 @@ const changeShape = z.strictObject({
     .trim()
     .min(1)
     .describe('The page to change: its name (any case) or slug, as list_booking_pages prints them.'),
+  questions: questionsField.optional().describe(`${QUESTIONS_TEXT} Replaces the page’s questions; [] removes them.`),
   status: z
     .enum(['open', 'paused'])
     .optional()
@@ -110,6 +125,8 @@ interface Planned {
   // The page's settings before, as printed.
   before: Map<string, string>
   newSchedule: BookingSchedule | null
+  // Said under the page, such as a video location without a provider.
+  notes: string[]
   page: BookingPageRecord
   reusedSchedule: string | null
   update: BookingPageUpdate
@@ -126,9 +143,13 @@ interface PlanState extends HoursState {
 
 // A page's printed settings by what they are, so before and after compare
 // line by line.
-const settingsByKey = (page: BookingPageRecord, profile: BookingProfileRecord): Map<string, string> => {
+const settingsByKey = (
+  page: BookingPageRecord,
+  profile: BookingProfileRecord,
+  providers: Map<string, string>
+): Map<string, string> => {
   const lines = [`name: ${page.name}`, `slug: ${page.slug}`, `link: ${page.url ?? '(none)'}`]
-  lines.push(...pageSettingsLines(page, profile))
+  lines.push(...pageSettingsLines(page, profile, providers))
   const map = new Map<string, string>([['description', '(none)']])
   for (const line of lines) {
     const colon = line.indexOf(': ')
@@ -144,7 +165,7 @@ const settingsByKey = (page: BookingPageRecord, profile: BookingProfileRecord): 
 
 const hasChange = (args: ChangeArgs): boolean => Object.keys(args).some((key) => key !== 'page')
 
-const pageUpdate = (args: ChangeArgs, schedule: string | undefined): BookingPageUpdate => {
+const pageUpdate = (args: ChangeArgs, schedule: string | undefined, form: FormPlan): BookingPageUpdate => {
   const settings: NonNullable<BookingPageUpdate['settings']> = {
     bookAheadMs:
       args.bookAheadDays === undefined || args.bookAheadDays === null
@@ -161,6 +182,8 @@ const pageUpdate = (args: ChangeArgs, schedule: string | undefined): BookingPage
     ...(args.audience ? { audience: AUDIENCE_TO_STALWART[args.audience] } : {}),
     ...(args.description === undefined ? {} : { description: args.description }),
     ...(args.lengths ? { durationsMs: lengthsMs(args.lengths) } : {}),
+    ...(form.locations ? { locations: form.locations } : {}),
+    ...(form.questions ? { questions: form.questions } : {}),
     ...(args.status ? { enabled: args.status === 'open' } : {}),
     ...(args.newName ? { name: args.newName } : {}),
     ...(args.approval ? { requireApproval: args.approval === 'each_booking' } : {}),
@@ -175,7 +198,8 @@ const planPage = (
   args: ChangeArgs,
   state: PlanState,
   pages: BookingPageRecord[],
-  profile: BookingProfileRecord
+  profile: BookingProfileRecord,
+  providers: { list: VideoProviderRecord[] | null; names: Map<string, string> }
 ): PlanOutcome => {
   const match = resolvePage(pages, args.page)
   if (!match.ok) {
@@ -198,6 +222,10 @@ const planPage = (
   if (!hours.ok) {
     return hours
   }
+  const form = planForm(args, page, providers.list)
+  if (!form.ok) {
+    return form
+  }
   state.seen.add(page.id)
   if (args.newSlug) {
     state.slugs.set(args.newSlug, args.newName ?? page.name)
@@ -208,11 +236,12 @@ const planPage = (
   return {
     ok: true,
     planned: {
-      before: settingsByKey(page, profile),
+      before: settingsByKey(page, profile, providers.names),
       newSchedule: hours.newSchedule,
+      notes: form.value.notes,
       page,
       reusedSchedule: hours.reused,
-      update: pageUpdate(args, hours.schedule),
+      update: pageUpdate(args, hours.schedule, form.value),
     },
   }
 }
@@ -246,7 +275,7 @@ const updatedLine = (
   planned: Planned,
   outcome: BookingSetOutcome,
   profileError: BookingSetError | null,
-  after: { pages: BookingPageRecord[]; profile: BookingProfileRecord } | null,
+  after: AfterUpdate | null,
   pagesBefore: BookingPageRecord[]
 ): string => {
   if (!outcome.ok) {
@@ -259,7 +288,7 @@ const updatedLine = (
   if (!(after && record)) {
     return `${head}: updated, but it could not be read back; list_booking_pages shows its settings.`
   }
-  const now = settingsByKey(record, after.profile)
+  const now = settingsByKey(record, after.profile, after.providers)
   const changes = changedLines(planned.before, now)
   const lines = [
     `${head}: ${changes.length > 0 ? 'updated' : 'nothing changed; it already had these settings'}`,
@@ -271,6 +300,7 @@ const updatedLine = (
   } else if (planned.reusedSchedule) {
     lines.push(`   now uses the schedule ${planned.reusedSchedule}, which has these hours; it was not changed`)
   }
+  lines.push(...planned.notes.map((n) => `   ${n}`))
   if (planned.update.enabled === true && !record.enabled) {
     lines.push(
       record.audience === 'anyone'
@@ -283,9 +313,31 @@ const updatedLine = (
   return lines.join('\n')
 }
 
+interface AfterUpdate {
+  pages: BookingPageRecord[]
+  profile: BookingProfileRecord
+  providers: Map<string, string>
+}
+
 const PROFILE_OFF =
   'The user’s booking profile is off, so no page link works, open or not. The user turns it on in the mail ' +
   'server’s web interface, Account › Scheduling, which reopens every open page.'
+
+// The providers a call's video locations name, read once, and the names
+// the pages print. A failed read is not tried again: the pages print
+// provider ids instead.
+const pageProviders = async (
+  deps: BookingDeps,
+  token: string,
+  entries: ChangeArgs[],
+  pages: BookingPageRecord[]
+): Promise<{ list: VideoProviderRecord[] | null; names: Map<string, string> }> => {
+  if (!needsProviders(entries)) {
+    return { list: null, names: await providerNames(deps, token, pages) }
+  }
+  const list = await readProviders(deps, token)
+  return { list, names: list ? namesOf(list) : new Map() }
+}
 
 export const updateBookingPages = async (
   deps: BookingDeps,
@@ -304,7 +356,8 @@ export const updateBookingPages = async (
     seen: new Set(),
     slugs: new Map(pages.map((p) => [p.slug, p.name])),
   }
-  const outcomes = args.pages.map((entry) => planPage(entry, state, pagesBefore, profile))
+  const { list, names } = await pageProviders(deps, token, args.pages, pages)
+  const outcomes = args.pages.map((entry) => planPage(entry, state, pagesBefore, profile, { list, names }))
   const toUpdate = new Map<number, Planned>()
   outcomes.forEach((outcome, i) => {
     if (outcome.ok) {
@@ -325,10 +378,10 @@ export const updateBookingPages = async (
       schedules,
     })
     added = result.profileError ? [] : schedules
-    let after: { pages: BookingPageRecord[]; profile: BookingProfileRecord } | null = null
+    let after: AfterUpdate | null = null
     try {
       const [pagesAfter, profileAfter] = await Promise.all([deps.pages(token), deps.profile(token)])
-      after = { pages: pagesAfter, profile: profileAfter }
+      after = { pages: pagesAfter, profile: profileAfter, providers: names }
     } catch {
       // Each changed page says it could not be read back.
     }
@@ -376,9 +429,11 @@ export const registerUpdateBookingPages = (server: McpServer, deps: BookingDeps,
       annotations: ACCOUNT_WRITE,
       description:
         'Change booking pages the user names ("make the intro call 45 minutes", "pause my consulting page", ' +
+        '"make the coffee chat a video call", "ask what they want to discuss", ' +
         '"rename it to Office hours"): one entry per page, up to 25, each with only the settings to change; ' +
         'everything left out stays exactly as it was. Settings are in the user’s units, as ' +
-        'create_booking_pages takes them; a list (lengths) replaces the old one, and null removes a limit. ' +
+        'create_booking_pages takes them; a list (lengths, locations, questions) replaces the old one, and ' +
+        'null removes a limit. A question that keeps its label keeps the answers bookings gave to it. ' +
         'The result says, per page, what changed from what to what, and gives its link. newName keeps the ' +
         'link; newSlug moves it at once with no redirect, and audience anyone_with_link lets strangers book: ' +
         'confirm either with the user first. Weekly hours move only this page, to a schedule with those ' +

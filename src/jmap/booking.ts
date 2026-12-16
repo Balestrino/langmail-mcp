@@ -28,9 +28,57 @@ export interface BookingPrivateLink {
   uses: number
 }
 
+// Stalwart's question kinds: shortText, longText, singleChoice,
+// multipleChoice, dropdown, checkbox (one yes/no box), number, date, phone,
+// email, url, address.
 export interface BookingQuestion {
+  // Stable: a booking's answers name the question by it.
   key: string
+  kind: string
   label: string
+  // The choices of singleChoice, multipleChoice and dropdown.
+  options: string[]
+  // The question as Stalwart has it, so a write keeps the fields the tools
+  // do not take (placeholder, help, hostsOnly).
+  raw: Record<string, unknown>
+  required: boolean
+}
+
+export type BookingLocationKind =
+  | 'InPerson'
+  | 'AttendeeAddress'
+  | 'PhoneHostCalls'
+  | 'PhoneBookerCalls'
+  | 'Video'
+  | 'Custom'
+
+export type BookingConference =
+  | { kind: 'default' }
+  | { kind: 'provider'; providerId: string }
+  | { kind: 'link'; url: string }
+
+export interface BookingLocation {
+  key: string
+  kind: BookingLocationKind
+  label: string | null
+  // The location as Stalwart has it, so a write keeps the fields the tools
+  // do not take (showBeforeBooking).
+  raw: Record<string, unknown>
+  // InPerson's address, AttendeeAddress's area, PhoneBookerCalls' number,
+  // Custom's text.
+  value: string | null
+  // Video's meeting: the account's default provider, a named one, or a
+  // fixed link.
+  video: BookingConference | null
+}
+
+// A video provider the account may use for a Video location.
+export interface VideoProviderRecord {
+  description: string
+  enabled: boolean
+  id: string
+  // Jitsi, Galene, Zoom, BigBlueButton, OpenVidu, MiroTalk, UrlTemplate.
+  type: string
 }
 
 export interface BookingPageRecord {
@@ -45,6 +93,7 @@ export interface BookingPageRecord {
   // false: the public page answers "not available", the page is paused.
   enabled: boolean
   id: string
+  locations: BookingLocation[]
   maxPerDay: number | null
   maxPerMonth: number | null
   maxPerWeek: number | null
@@ -120,6 +169,7 @@ interface RawPage {
   enable?: unknown
   form?: { questions?: unknown }
   id: string
+  locations?: unknown
   name?: unknown
   privateLinks?: unknown
   slug?: unknown
@@ -136,6 +186,68 @@ interface RawPrivateLink {
   uses?: unknown
 }
 
+const LOCATION_KINDS = new Set<string>([
+  'InPerson',
+  'AttendeeAddress',
+  'PhoneHostCalls',
+  'PhoneBookerCalls',
+  'Video',
+  'Custom',
+])
+
+// Where each kind keeps its one free-text field.
+const LOCATION_VALUE_FIELD: Partial<Record<BookingLocationKind, string>> = {
+  AttendeeAddress: 'area',
+  Custom: 'text',
+  InPerson: 'address',
+  PhoneBookerCalls: 'phone',
+}
+
+const toConference = (raw: unknown): BookingConference => {
+  const c = (raw ?? {}) as { '@type'?: unknown; providerId?: unknown; url?: unknown }
+  if (c['@type'] === 'Provider' && typeof c.providerId === 'string') {
+    return { kind: 'provider', providerId: c.providerId }
+  }
+  if (c['@type'] === 'Link' && typeof c.url === 'string') {
+    return { kind: 'link', url: c.url }
+  }
+  return { kind: 'default' }
+}
+
+const toLocation = (raw: Record<string, unknown>): BookingLocation[] => {
+  const kind = raw['@type']
+  if (typeof kind !== 'string' || !LOCATION_KINDS.has(kind) || typeof raw.key !== 'string') {
+    return []
+  }
+  const field = LOCATION_VALUE_FIELD[kind as BookingLocationKind]
+  return [
+    {
+      key: raw.key,
+      kind: kind as BookingLocationKind,
+      label: str(raw.label),
+      raw,
+      value: field ? str(raw[field]) : null,
+      video: kind === 'Video' ? toConference(raw.conference) : null,
+    },
+  ]
+}
+
+const toQuestion = (raw: Record<string, unknown>): BookingQuestion[] =>
+  typeof raw.key === 'string'
+    ? [
+        {
+          key: raw.key,
+          kind: str(raw.kind) ?? 'shortText',
+          label: str(raw.label) ?? raw.key,
+          options: Object.entries((raw.options as Record<string, unknown> | null) ?? {})
+            .filter(([, on]) => on === true)
+            .map(([option]) => option),
+          raw,
+          required: raw.required === true,
+        },
+      ]
+    : []
+
 const toPage = (raw: RawPage): BookingPageRecord => ({
   audience: str(raw.audience) ?? 'anyone',
   bookAheadMs: num(raw.availability?.horizon),
@@ -147,6 +259,7 @@ const toPage = (raw: RawPage): BookingPageRecord => ({
     .filter((length): length is number => typeof length === 'number'),
   enabled: raw.enable !== false,
   id: raw.id,
+  locations: mapValues<Record<string, unknown>>(raw.locations).flatMap(toLocation),
   maxPerDay: num(raw.availability?.maxPerDay),
   maxPerMonth: num(raw.availability?.maxPerMonth),
   maxPerWeek: num(raw.availability?.maxPerWeek),
@@ -160,9 +273,7 @@ const toPage = (raw: RawPage): BookingPageRecord => ({
     url: str(link.url),
     uses: typeof link.uses === 'number' ? link.uses : 0,
   })),
-  questions: mapValues<{ key?: unknown; label?: unknown }>(raw.form?.questions).flatMap((q) =>
-    typeof q.key === 'string' ? [{ key: q.key, label: str(q.label) ?? q.key }] : []
-  ),
+  questions: mapValues<Record<string, unknown>>(raw.form?.questions).flatMap(toQuestion),
   requireApproval: raw.confirmation?.requireApproval === true,
   schedule: str(raw.availability?.schedule),
   slug: str(raw.slug) ?? '',
@@ -222,6 +333,7 @@ const PAGE_PROPERTIES = [
   'enable',
   'form',
   'id',
+  'locations',
   'name',
   'privateLinks',
   'slug',
@@ -330,7 +442,10 @@ export interface BookingPageCreate {
   description?: string
   // Each left out takes Stalwart's default.
   durationsMs?: number[]
+  // Each replaces the page's whole list.
+  locations?: BookingLocation[]
   name: string
+  questions?: BookingQuestion[]
   requireApproval?: boolean
   // A schedule name on the profile, or one this call adds; left out, the
   // profile's default.
@@ -398,6 +513,43 @@ const rawSchedule = (schedule: BookingSchedule): Record<string, unknown> => ({
 // RFC 6901: a schedule name is one path segment.
 const pointerSegment = (name: string): string => name.replaceAll('~', '~0').replaceAll('/', '~1')
 
+const rawConference = (conference: BookingConference): Record<string, unknown> => {
+  if (conference.kind === 'provider') {
+    return { '@type': 'Provider', providerId: conference.providerId }
+  }
+  if (conference.kind === 'link') {
+    return { '@type': 'Link', url: conference.url }
+  }
+  return { '@type': 'Default' }
+}
+
+const rawLocation = (location: BookingLocation): Record<string, unknown> => {
+  const field = LOCATION_VALUE_FIELD[location.kind]
+  return {
+    ...location.raw,
+    '@type': location.kind,
+    key: location.key,
+    label: location.label,
+    ...(field ? { [field]: location.value } : {}),
+    ...(location.video ? { conference: rawConference(location.video) } : {}),
+  }
+}
+
+const rawQuestion = (question: BookingQuestion): Record<string, unknown> => ({
+  ...question.raw,
+  key: question.key,
+  kind: question.kind,
+  label: question.label,
+  options: Object.fromEntries(question.options.map((option) => [option, true])),
+  required: question.required,
+})
+
+const rawLocations = (locations: BookingLocation[] | undefined) =>
+  locations ? indexed(locations.map(rawLocation)) : undefined
+
+const rawQuestions = (questions: BookingQuestion[] | undefined) =>
+  questions ? indexed(questions.map(rawQuestion)) : undefined
+
 const rawPageCreate = (page: BookingPageCreate): Record<string, unknown> => {
   const availability: Record<string, unknown> = {}
   const s = page.settings
@@ -423,6 +575,8 @@ const rawPageCreate = (page: BookingPageCreate): Record<string, unknown> => {
     ...(page.durationsMs ? { durations: indexed(page.durationsMs.map((length) => ({ length }))) } : {}),
     ...(page.requireApproval === undefined ? {} : { confirmation: { requireApproval: page.requireApproval } }),
     ...(page.visibility ? { visibility: page.visibility } : {}),
+    ...(page.locations ? { locations: rawLocations(page.locations) } : {}),
+    ...(page.questions ? { form: { questions: rawQuestions(page.questions) } } : {}),
     ...(Object.keys(availability).length > 0 ? { availability } : {}),
   }
 }
@@ -540,7 +694,10 @@ export interface BookingPageUpdate {
   description?: string | null
   durationsMs?: number[]
   enabled?: boolean
+  // Each replaces the page's whole list.
+  locations?: BookingLocation[]
   name?: string
+  questions?: BookingQuestion[]
   requireApproval?: boolean
   // A schedule name on the profile, or one this call adds.
   schedule?: string
@@ -583,6 +740,9 @@ const rawPageUpdate = (page: BookingPageUpdate): Record<string, unknown> => {
   set('enable', page.enabled)
   set('confirmation/requireApproval', page.requireApproval)
   set('durations', page.durationsMs ? indexed(page.durationsMs.map((length) => ({ length }))) : undefined)
+  set('locations', rawLocations(page.locations))
+  // Only the questions: the form's other settings (guests, note, terms) stay.
+  set('form/questions', rawQuestions(page.questions))
   set('availability/schedule', page.schedule)
   set('availability/minimumNotice', s.noticeMs)
   set('availability/bufferBefore', s.bufferBeforeMs)
@@ -632,6 +792,28 @@ export const bookingPagesUpdate = async (
     }
   }
   return { pages: outcomes, profileError }
+}
+
+// The video providers the account may see; a Video location can name an
+// enabled one. Stalwart shows a user only id, type, description and enable.
+export const videoProvidersGet = async ({ authorization, session }: BookingCall): Promise<VideoProviderRecord[]> => {
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    { methodCalls: [['x:VideoProvider/get', { accountId: accountId(session), ids: null }, '0']], using: USING }
+  )
+  const list = methodResponse<{ list?: Record<string, unknown>[] }>(resp, 'x:VideoProvider/get', '0').list ?? []
+  return list.flatMap((raw) =>
+    typeof raw.id === 'string'
+      ? [
+          {
+            description: str(raw.description) ?? '',
+            enabled: raw.enable !== false,
+            id: raw.id,
+            type: str(raw['@type']) ?? '',
+          },
+        ]
+      : []
+  )
 }
 
 // Turns the booking profile on: while it is off, every page's link answers

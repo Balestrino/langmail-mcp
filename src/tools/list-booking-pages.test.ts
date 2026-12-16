@@ -59,9 +59,38 @@ describe('listBookingPages', () => {
           bufferAfterMs: 600_000,
           bufferBeforeMs: 300_000,
           description: 'A first chat.',
+          locations: [
+            {
+              key: 'office',
+              kind: 'InPerson',
+              label: 'Office',
+              raw: {},
+              value: 'Example Street 1, Berlin',
+              video: null,
+            },
+            {
+              key: 'video',
+              kind: 'Video',
+              label: null,
+              raw: {},
+              value: null,
+              video: { kind: 'provider', providerId: 'v1' },
+            },
+            { key: 'phone', kind: 'PhoneHostCalls', label: null, raw: {}, value: null, video: null },
+          ],
           maxPerDay: 3,
           maxPerWeek: 10,
           noticeMs: 86_400_000,
+          questions: [
+            {
+              key: 'size',
+              kind: 'singleChoice',
+              label: 'Team size',
+              options: ['1-10', '11-50'],
+              raw: {},
+              required: true,
+            },
+          ],
           schedule: 'Mornings',
         }),
         page({ id: 'p2', name: 'Office hours', slug: 'office-hours' }),
@@ -72,6 +101,7 @@ describe('listBookingPages', () => {
       [],
       undefined,
       {
+        videoProviders: [{ description: 'Team calls', enabled: true, id: 'v1', type: 'Jitsi' }],
         profile: profile({
           defaultSchedule: 'Work hours',
           enabled: false,
@@ -108,6 +138,8 @@ describe('listBookingPages', () => {
         '   book ahead: up to 14 days',
         '   limits: 3 a day, 10 a week',
         '   approval: bookings are confirmed at once',
+        '   locations: Office: in person at Example Street 1, Berlin; video via Team calls (Jitsi); phone: the user calls the booker',
+        '   questions: Team size (single_choice: 1-10 / 11-50, required)',
         '   audience: signed_in (only people signed in to this mail server can book)',
       ].join('\n')
     )

@@ -41,10 +41,13 @@ import {
   bookingsSetStatus,
   bookingUpdate,
   type JmapLive,
+  type VideoProviderRecord,
+  videoProvidersGet,
   WEEKDAYS,
   type WeeklyHours,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
+import { formLines } from './booking-form.ts'
 
 export interface BookingDeps {
   bookings: (token: string, filter?: BookingsFilter) => Promise<BookingsResult>
@@ -67,6 +70,8 @@ export interface BookingDeps {
   // Replaces the weekly hours (and the zone, when given) of a schedule on
   // the profile; its date overrides and time off stay.
   updateSchedule: (token: string, change: BookingScheduleChange) => Promise<BookingSetError | null>
+  // The video providers a Video location can name.
+  videoProviders: (token: string) => Promise<VideoProviderRecord[]>
 }
 
 export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneResolver): BookingDeps => {
@@ -88,6 +93,7 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
     timeZone: resolveTimeZone,
     updatePages: async (token, request) => bookingPagesUpdate(await call(token), request),
     updateSchedule: async (token, change) => bookingScheduleUpdate(await call(token), change),
+    videoProviders: async (token) => videoProvidersGet(await call(token)),
   }
 }
 
@@ -278,8 +284,14 @@ const hoursLine = (page: BookingPageRecord, profile: BookingProfileRecord): stri
 const msMinutes = (ms: number | null): number | null => (ms === null ? null : minutes(ms))
 
 // Every setting create_booking_pages takes, as list_booking_pages and the
-// writers print it, after the page's name, slug and link.
-export const pageSettingsLines = (page: BookingPageRecord, profile: BookingProfileRecord): string[] => {
+// writers print it, after the page's name, slug and link. `providers` names
+// the video providers a page's locations use (booking-form.ts,
+// providerNames).
+export const pageSettingsLines = (
+  page: BookingPageRecord,
+  profile: BookingProfileRecord,
+  providers: Map<string, string> = new Map()
+): string[] => {
   const notice = msMinutes(page.noticeMs)
   const before = msMinutes(page.bufferBeforeMs)
   const after = msMinutes(page.bufferAfterMs)
@@ -298,6 +310,7 @@ export const pageSettingsLines = (page: BookingPageRecord, profile: BookingProfi
     `book ahead: ${ahead === null ? 'no limit' : `up to ${formatMinutes(ahead)}`}`,
     `limits: ${limits.length > 0 ? limits.join(', ') : 'none'}`,
     `approval: ${page.requireApproval ? 'each booking waits for the user’s approval' : 'bookings are confirmed at once'}`,
+    ...formLines(page, providers),
     `audience: ${AUDIENCE_WORDS[page.audience] ?? page.audience}`,
     page.visibility === 'unlisted'
       ? 'visibility: unlisted (only people given the link find it)'

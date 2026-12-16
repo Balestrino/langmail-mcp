@@ -369,6 +369,126 @@ live('booking tools against live Stalwart', () => {
     expect(Object.keys(schedules?.['Coffee / mornings']?.timeOff ?? {})).toHaveLength(1)
   })
 
+  test('locations and questions replace the old lists, and a kept label keeps its answers', async () => {
+    const raw = async (method: string, args: Record<string, unknown>) => {
+      const res = await fetch(seed.apiUrl, {
+        body: JSON.stringify({
+          methodCalls: [[method, { accountId: seed.accountId, ...args }, '0']],
+          using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+        }),
+        headers: { authorization: basic, 'content-type': 'application/json' },
+        method: 'POST',
+      })
+      return ((await res.json()) as { methodResponses: [string, Record<string, unknown>, string][] })
+        .methodResponses[0]?.[1] as Record<string, unknown>
+    }
+    const intro = (await deps().pages(basic)).find((p) => p.slug === 'intro-call')
+    if (!intro) {
+      throw new Error('intro-call missing')
+    }
+    // Form settings the tools never take, and a question field they do not set.
+    await updateBookingPage(seed, intro.id, {
+      'form/allowNote': false,
+      'form/questions/0/placeholder': 'e.g. pricing',
+    })
+
+    const result = await updateBookingPages(deps(), {
+      args: {
+        pages: [
+          {
+            locations: [
+              { address: 'Example Street 1, Berlin', type: 'in_person' },
+              { type: 'phone_user_calls' },
+              { type: 'video' },
+            ],
+            page: 'Intro call',
+            questions: [
+              { label: 'What would you like to discuss?', required: true, type: 'long_text' },
+              { label: 'what is it about?', type: 'short_text' },
+              { label: 'Team size', options: ['1-10', '11-50'], type: 'single_choice' },
+            ],
+          },
+        ],
+      },
+      token: basic,
+    })
+    const txt = result.content[0]?.text ?? ''
+    expect(result.isError).toBeUndefined()
+    expect(txt).toContain(
+      'locations: none → in person at Example Street 1, Berlin; phone: the user calls the booker; video (the user’s default provider)'
+    )
+    expect(txt).toContain('Team size (single_choice: 1-10 / 11-50, optional)')
+    // The dev Stalwart has no video provider.
+    expect(txt).toContain('the account has no video provider, so bookers of the video location get no meeting link')
+
+    const page = (
+      (await raw('x:BookingPage/get', { ids: [intro.id] })).list as {
+        form: { allowNote: boolean; questions: Record<string, Record<string, unknown>> }
+        locations: Record<string, Record<string, unknown>>
+      }[]
+    )[0]
+    expect(page?.form.allowNote).toBe(false)
+    const questions = Object.values(page?.form.questions ?? {})
+    expect(questions.map((q) => [q.key, q.kind, q.required])).toEqual([
+      ['what-would-you-like-to-discuss', 'longText', true],
+      ['topic', 'shortText', false],
+      ['team-size', 'singleChoice', false],
+    ])
+    expect(questions[1]?.placeholder).toBe('e.g. pricing')
+    expect(questions[2]?.options).toEqual({ '1-10': true, '11-50': true })
+    expect(Object.values(page?.locations ?? {}).map((l) => l['@type'])).toEqual(['InPerson', 'PhoneHostCalls', 'Video'])
+
+    // Ben's answer to the kept question still shows under its label.
+    const bookings = (await listBookings(deps(), { args: { page: 'intro-call' }, token: basic })).content[0]?.text
+    expect(bookings).toContain('- what is it about?: Pricing')
+
+    const listed = (await listBookingPages(deps(), basic)).content[0]?.text ?? ''
+    expect(listed).toContain('questions: What would you like to discuss? (long_text, required); what is it about?')
+
+    const refused = await updateBookingPages(deps(), {
+      args: { pages: [{ locations: [{ provider: 'Zoom', type: 'video' }], page: 'Intro call' }] },
+      token: basic,
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toContain(
+      'the account has no video provider named Zoom. The account has no video providers; pass link with a fixed meeting link.'
+    )
+
+    const made = await createBookingPages(deps(), {
+      args: {
+        pages: [
+          {
+            audience: 'signed_in',
+            locations: [
+              { link: 'https://meet.example.com/alex', type: 'video' },
+              { area: 'Berlin', label: 'Your place', type: 'booker_address' },
+              { number: '+49 30 1234567', type: 'phone_booker_calls' },
+              { text: 'The café next door', type: 'custom' },
+            ],
+            name: 'Video chat',
+            questions: [{ label: 'Agree to record?', type: 'checkbox' }],
+          },
+        ],
+      },
+      token: basic,
+    })
+    expect(made.content[0]?.text).toContain(
+      'locations: video at https://meet.example.com/alex; Your place: at the booker’s address (in Berlin); ' +
+        'phone: the booker calls +49 30 1234567; custom: The café next door'
+    )
+    expect(made.content[0]?.text).toContain('questions: Agree to record? (checkbox, optional)')
+    const created = (await deps().pages(basic)).find((p) => p.slug === 'video-chat')
+    expect(created?.questions.map((q) => q.key)).toEqual(['agree-to-record'])
+    // Read back from Stalwart, each kind keeps its value.
+    expect(created?.locations.map((l) => [l.kind, l.label, l.value, l.video])).toEqual([
+      ['Video', null, null, { kind: 'link', url: 'https://meet.example.com/alex' }],
+      ['AttendeeAddress', 'Your place', 'Berlin', null],
+      ['PhoneBookerCalls', null, '+49 30 1234567', null],
+      ['Custom', null, 'The café next door', null],
+    ])
+    await deleteBookingPages(deps(), { args: { pages: ['video-chat'] }, token: basic })
+  })
+
   test('delete_booking_pages keeps a page with upcoming bookings and deletes one without', async () => {
     const result = await deleteBookingPages(deps(), { args: { pages: ['Intro call', 'coffee-chat'] }, token: basic })
     const txt = result.content[0]?.text ?? ''

@@ -1,7 +1,7 @@
 ---
 title: "create_booking_pages"
-description: "Create booking pages from lengths, hours, notice, buffers, limits, approval and audience; each is open for bookings at once and comes back with its public link."
-keywords: ["create_booking_pages", "booking page", "booking link", "scheduling link", "appointments", "schedule", "availability", "mcp tool"]
+description: "Create booking pages from lengths, hours, notice, buffers, limits, where the meeting happens, the questions bookers answer, approval and audience; each is open for bookings at once and comes back with its public link."
+keywords: ["create_booking_pages", "booking page", "booking link", "scheduling link", "appointments", "schedule", "availability", "meeting location", "video call", "booking questions", "mcp tool"]
 ---
 
 Creates booking pages: the scheduling links other people open to book time with the user. Up to 25 pages per call, each open for bookings at once. The result gives each page's public link and every setting it ended up with, in the words [`list_booking_pages`](/reference/mcp/list-booking-pages) prints.
@@ -9,6 +9,25 @@ Creates booking pages: the scheduling links other people open to book time with 
 Settings are in the user's units: lengths, notice and buffers in minutes, how far ahead in days. A setting left out takes the mail server's default, and the result names which ones did. On Stalwart the defaults are one 30-minute length, 4 hours' notice and booking up to 60 days ahead.
 
 Its hours are either an existing schedule, by name, or weekly hours. Weekly hours reuse a schedule that has the same hours in the same time zone, or else create one, named `scheduleName` or after the page. An existing schedule is never changed: a new schedule whose name is taken by one with other hours refuses that page. A mail server keeps at most 10 schedules, so a page that would need an 11th is refused, with the schedules listed. With `hours` left out, the page takes the user's default schedule; when there is none, it can be booked at any time of day, every day, and the result says so.
+
+## Locations and questions
+
+`locations` say where a booked meeting happens; with several, the booker picks one. Each has a `type`:
+
+- `in_person`, at an `address`;
+- `booker_address`, at the booker's address, with an optional `area` the user travels to;
+- `phone_user_calls`: the user calls the booker;
+- `phone_booker_calls`: the booker calls a `number`;
+- `video`: a `provider` the account has, named by its name, its kind (such as `Zoom`) or the name the tools print (`Team calls (Jitsi)`), or a fixed `link`; with neither, the provider set as the user's or the mail server's default makes each meeting's link;
+- `custom`, a `text` bookers see.
+
+Any location can carry a `label` bookers see. A provider the account does not have refuses that page, and the reason names the providers it has; a disabled provider the page already uses stays usable, as the mail server keeps it. A video location left to the default provider is created with a note: with no provider on the account, that bookers will get no meeting link; otherwise, that they get one only if a default is set, which the tool cannot read, with the providers to name instead.
+
+`questions` are what the booking page asks besides the booker's name and email: each a `label`, a `type` (`short_text`, `long_text`, `single_choice`, `multiple_choice`, `dropdown`, `checkbox` for one yes/no box, `number`, `date`, `phone`, `email`, `url` or `address`), whether it is `required` (default: no), and `options` for the three choice types, which only they take. Each question needs its own label. The mail server may limit how many questions a page has (on Stalwart, 20 by default).
+
+Left out, a page has no locations and no questions. [`update_booking_pages`](/reference/mcp/update-booking-pages) replaces either list on an existing page.
+
+## Slugs, the profile and safety
 
 A slug already in use refuses that page and names the page that has it, so running the same call again creates nothing twice. A page the mail server will not publish to anyone with the link is reported as not created; it is never created paused.
 
@@ -37,6 +56,8 @@ The result ends with the settings this tool does not take: seats, team pages, te
     <ParamField body="maxPerDay" type="integer">Most bookings a day through this page.</ParamField>
     <ParamField body="maxPerWeek" type="integer">Most bookings a week through this page.</ParamField>
     <ParamField body="maxPerMonth" type="integer">Most bookings a month through this page.</ParamField>
+    <ParamField body="locations" type="object[]">Where the meeting happens, up to 10: `{ "type": "in_person", "address": "…" }`, `{ "type": "booker_address", "area": "Berlin" }`, `{ "type": "phone_user_calls" }`, `{ "type": "phone_booker_calls", "number": "…" }`, `{ "type": "video", "provider": "Zoom" }` or `{ "type": "video", "link": "https://…" }` or `{ "type": "video" }` for the default provider, `{ "type": "custom", "text": "…" }`. Each takes an optional `label`.</ParamField>
+    <ParamField body="questions" type="object[]">What the booker answers, up to 50: `{ "label": "…", "type": "long_text", "required": true }`; the choice types take `"options": ["…", "…"]` (2 to 50).</ParamField>
     <ParamField body="approval" type="string">`each_booking`: every booking waits for the user's approval. `none`: bookings are confirmed at once.</ParamField>
     <ParamField body="visibility" type="string">`listed` on the user's booking profile, or `unlisted`: found only through its link.</ParamField>
   </Expandable>
@@ -52,7 +73,9 @@ The result ends with the settings this tool does not take: seats, team pages, te
       "audience": "anyone_with_link",
       "lengths": [15],
       "hours": { "weekly": [{ "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "from": "09:00", "to": "17:00" }] },
-      "noticeMinutes": 1440
+      "noticeMinutes": 1440,
+      "locations": [{ "type": "video" }],
+      "questions": [{ "label": "What would you like to discuss?", "type": "long_text" }]
     }
   ]
 }
@@ -71,6 +94,8 @@ Created 1 of 1 booking page(s).
    book ahead: up to 60 days
    limits: none
    approval: bookings are confirmed at once
+   locations: video (the user’s default provider)
+   questions: What would you like to discuss? (long_text, optional)
    audience: anyone_with_link (anyone who has the link can book)
    visibility: listed (on the user’s booking profile)
    active: open for bookings
@@ -90,3 +115,10 @@ A page that is not created gets a line saying why, and the call is an error only
 - `a schedule named <name> already has other hours (…), and schedules are never changed here. …`
 - `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`
 - `this account may not publish pages that anyone with the link can book. Pass audience signed_in or organization, or the mail server’s admin allows it.`
+- `the account has no video provider named <name>. Video providers: …`, with each provider's name and kind, or that the account has none.
+- `more than one video provider is a <kind>: pass its name. …`
+- `a video location takes provider or link, not both.`
+- `two questions are labelled <label>; give each its own label.`
+- `the <type> question <label> needs options.`, or `takes no options`.
+- `the question <label> needs at least two different options.`
+- `the mail server did not list its video providers, so none can be named. …`

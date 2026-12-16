@@ -15,6 +15,7 @@ import {
   type BookingSchedule,
   type BookingSetError,
   type BookingSetOutcome,
+  type VideoProviderRecord,
 } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
 import {
@@ -37,6 +38,16 @@ import {
   slugField,
   visibilityField,
 } from './booking-common.ts'
+import {
+  locationsField,
+  namesOf,
+  needsProviders,
+  planForm,
+  providerNames,
+  questionsField,
+  readProviders,
+  slugFromName,
+} from './booking-form.ts'
 import { formatPage } from './list-booking-pages.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -55,11 +66,13 @@ const pageShape = z.strictObject({
         'out: the user’s default schedule, or at any time of day when there is none.'
     ),
   lengths: lengthsField.optional(),
+  locations: locationsField.optional(),
   maxPerDay: limitField('Most bookings a day through this page.').optional(),
   maxPerMonth: limitField('Most bookings a month through this page.').optional(),
   maxPerWeek: limitField('Most bookings a week through this page.').optional(),
   name: z.string().trim().min(1).max(200).describe('The page’s title, e.g. "Coffee chat".'),
   noticeMinutes: minutesField('Least notice a booking needs, in minutes (a day is 1440).').optional(),
+  questions: questionsField.optional(),
   slug: slugField.optional().describe('The link’s last part, e.g. "coffee-chat". Default: made from the name.'),
   visibility: visibilityField.optional(),
 })
@@ -77,33 +90,24 @@ interface PlanState extends HoursState {
   slugs: Map<string, string>
 }
 
-const COMBINING_MARKS_RE = /[\u0300-\u036f]/gu
-const NOT_SLUG_RE = /[^a-z0-9]+/gu
-const EDGE_DASHES_RE = /^-+|-+$/gu
-const TRAILING_DASHES_RE = /-+$/u
-
-// "Café Gespräch!" → "cafe-gesprach".
-export const slugFromName = (name: string): string =>
-  name
-    .normalize('NFKD')
-    .replace(COMBINING_MARKS_RE, '')
-    .toLowerCase()
-    .replace(NOT_SLUG_RE, '-')
-    .replace(EDGE_DASHES_RE, '')
-    .slice(0, 100)
-    .replace(TRAILING_DASHES_RE, '')
-
 interface Planned {
   create: BookingPageCreate
   // The fields left to Stalwart's defaults, in the user's words.
   defaults: string[]
   newSchedule: BookingSchedule | null
+  // Said under the page, such as a video location without a provider.
+  notes: string[]
   reusedSchedule: string | null
 }
 
 type PlanOutcome = { ok: true; planned: Planned } | { ok: false; reason: string }
 
-const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[]): PlanOutcome => {
+const planPage = (
+  args: PageArgs,
+  state: PlanState,
+  existing: BookingPageRecord[],
+  providers: VideoProviderRecord[] | null
+): PlanOutcome => {
   const slug = args.slug ?? slugFromName(args.name)
   if (!slug) {
     return { ok: false, reason: 'no slug can be made from this name; pass slug, e.g. "intro-call".' }
@@ -121,6 +125,10 @@ const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[
   const hours = resolveHours(args.hours, args.name, state)
   if (!hours.ok) {
     return hours
+  }
+  const form = planForm(args, null, providers)
+  if (!form.ok) {
+    return form
   }
   const defaults: string[] = []
   const note = (left: boolean, what: string) => {
@@ -151,6 +159,8 @@ const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[
     slug,
     ...(args.description ? { description: args.description } : {}),
     ...(args.lengths ? { durationsMs: lengthsMs(args.lengths) } : {}),
+    ...(form.value.locations ? { locations: form.value.locations } : {}),
+    ...(form.value.questions ? { questions: form.value.questions } : {}),
     ...(args.approval ? { requireApproval: args.approval === 'each_booking' } : {}),
     ...(hours.schedule ? { schedule: hours.schedule } : {}),
     ...(args.visibility ? { visibility: args.visibility } : {}),
@@ -161,7 +171,13 @@ const planPage = (args: PageArgs, state: PlanState, existing: BookingPageRecord[
   }
   return {
     ok: true,
-    planned: { create, defaults, newSchedule: hours.newSchedule, reusedSchedule: hours.reused },
+    planned: {
+      create,
+      defaults,
+      newSchedule: hours.newSchedule,
+      notes: form.value.notes,
+      reusedSchedule: hours.reused,
+    },
   }
 }
 
@@ -193,6 +209,8 @@ const refusalWords = (error: BookingSetError, create: BookingPageCreate, pages: 
 interface AfterCreate {
   pages: BookingPageRecord[]
   profile: BookingProfileRecord
+  // Names of the video providers the pages use.
+  providers: Map<string, string>
 }
 
 // The pages and profile after the create; a failed read keeps what was read
@@ -200,11 +218,14 @@ interface AfterCreate {
 const readBackSafely = async (
   deps: BookingDeps,
   token: string,
-  before: AfterCreate
+  before: AfterCreate,
+  // The providers this call already read, if it did.
+  known: VideoProviderRecord[] | null
 ): Promise<{ after: AfterCreate; notes: string[] }> => {
   try {
     const [pages, profile] = await Promise.all([deps.pages(token), deps.profile(token)])
-    return { after: { pages, profile }, notes: [] }
+    const providers = known ? namesOf(known) : await providerNames(deps, token, pages)
+    return { after: { pages, profile, providers }, notes: [] }
   } catch {
     return {
       after: before,
@@ -264,7 +285,7 @@ const createdLine = (
   planned: Planned,
   outcome: BookingSetOutcome,
   profileError: BookingSetError | null,
-  after: { pages: BookingPageRecord[]; profile: BookingProfileRecord }
+  after: AfterCreate
 ): string => {
   if (!outcome.ok) {
     const profileWhy =
@@ -282,7 +303,8 @@ const createdLine = (
     : ''
   const defaults =
     planned.defaults.length > 0 ? `\n   the mail server’s defaults apply for: ${planned.defaults.join(', ')}` : ''
-  return `${formatPage(`${head}: created`, record, after.profile)}${reused}${defaults}`
+  const notes = planned.notes.map((n) => `\n   ${n}`).join('')
+  return `${formatPage(`${head}: created`, record, after.profile, after.providers)}${reused}${defaults}${notes}`
 }
 
 export const createBookingPages = async (
@@ -300,7 +322,8 @@ export const createBookingPages = async (
     schedules: [...profile.schedules],
     slugs: new Map(pages.map((p) => [p.slug, p.name])),
   }
-  const outcomes = args.pages.map((page) => planPage(page, state, pages))
+  const providers = needsProviders(args.pages) ? await readProviders(deps, token) : null
+  const outcomes = args.pages.map((page) => planPage(page, state, pages, providers))
   const toCreate = new Map<string, Planned>()
   outcomes.forEach((outcome, i) => {
     if (outcome.ok) {
@@ -311,7 +334,7 @@ export const createBookingPages = async (
   const lines: string[] = []
   const newSchedules: BookingSchedule[] = []
   let created = 0
-  let after: AfterCreate = { pages, profile }
+  let after: AfterCreate = { pages, profile, providers: new Map() }
   const notes: string[] = []
 
   if (toCreate.size > 0) {
@@ -320,7 +343,7 @@ export const createBookingPages = async (
       pages: new Map([...toCreate].map(([key, p]) => [key, p.create])),
       schedules,
     })
-    const readBack = await readBackSafely(deps, token, { pages, profile })
+    const readBack = await readBackSafely(deps, token, after, providers)
     after = readBack.after
     notes.push(...readBack.notes)
     await removePaused(deps, token, result.pages, after.pages)
@@ -366,7 +389,8 @@ export const registerCreateBookingPages = (server: McpServer, deps: BookingDeps,
         'Create booking pages: scheduling links other people use to book time with the user ("make me a ' +
         '15-minute coffee chat page, weekdays 9 to 5"). Up to 25 per call, each open for bookings at once; ' +
         'the result gives each page’s public link and settings. Settings are in the user’s units: lengths, ' +
-        'notice and buffers in minutes, how far ahead in days. hours names an existing schedule ' +
+        'notice and buffers in minutes, how far ahead in days. locations say where the meeting happens (in ' +
+        'person, phone, video, …) and questions what the booker answers. hours names an existing schedule ' +
         '(list_booking_pages lists them) or gives weekly hours, which reuse a schedule with the same hours ' +
         'or create one; existing schedules are never changed. A setting left out takes the mail server’s ' +
         'default, and the result says which. A slug already in use refuses that page, so a re-run creates ' +

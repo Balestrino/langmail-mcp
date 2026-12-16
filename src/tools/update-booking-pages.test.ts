@@ -267,4 +267,76 @@ describe('updateBookingPages', () => {
     )
     expect(txt).toContain('The user’s booking profile is off, so no page link works')
   })
+
+  test('replaces the questions and locations, keeping the key of a question whose label stays', async () => {
+    const writes = emptyWrites()
+    const pages = [page()]
+    const deps = fakeBookingDeps(pages, [], [], 'Europe/Berlin', [], undefined, {
+      profile: profile(),
+      videoProviders: [{ description: 'Team calls', enabled: true, id: 'v1', type: 'Jitsi' }],
+      writes,
+    })
+    const result = await updateBookingPages(deps, {
+      args: {
+        pages: [
+          {
+            locations: [{ type: 'video' }],
+            page: 'intro-call',
+            questions: [
+              { label: 'What is it about?', type: 'short_text' },
+              { label: 'What would you like to discuss?', type: 'long_text' },
+            ],
+          },
+        ],
+      },
+      token: 't',
+    })
+    expect(result.isError).toBeUndefined()
+    const update = writes.updated[0]?.pages.get('p1')
+    expect(update?.questions?.map((q) => [q.key, q.kind])).toEqual([
+      ['topic', 'shortText'],
+      ['what-would-you-like-to-discuss', 'longText'],
+    ])
+    expect(update?.locations?.map((l) => [l.kind, l.video])).toEqual([['Video', { kind: 'default' }]])
+    expect(Object.keys(update ?? {}).sort()).toEqual(['locations', 'questions', 'settings'])
+    const txt = text(result)
+    expect(txt).toContain('   locations: none → video (the user’s default provider)')
+    expect(txt).toContain(
+      '   questions: What is it about? (short_text, optional) → What is it about? (short_text, optional); ' +
+        'What would you like to discuss? (long_text, optional)'
+    )
+  })
+
+  test('a provider the account does not have refuses that page only, naming the providers', async () => {
+    const writes = emptyWrites()
+    const deps = fakeBookingDeps(
+      [page(), page({ id: 'p2', name: 'Coffee chat', slug: 'coffee-chat' })],
+      [],
+      [],
+      'Europe/Berlin',
+      [],
+      undefined,
+      {
+        profile: profile(),
+        videoProviders: [{ description: 'Team calls', enabled: true, id: 'v1', type: 'Jitsi' }],
+        writes,
+      }
+    )
+    const result = await updateBookingPages(deps, {
+      args: {
+        pages: [
+          { locations: [{ provider: 'Zoom', type: 'video' }], page: 'intro call' },
+          { locations: [{ provider: 'jitsi', type: 'video' }], page: 'coffee chat' },
+        ],
+      },
+      token: 't',
+    })
+    const txt = text(result)
+    expect(txt).toStartWith('Updated 1 of 2 booking page(s).')
+    expect(txt).toContain(
+      '1. intro call: not changed: the account has no video provider named Zoom. Video providers: Team calls (Jitsi).'
+    )
+    expect(txt).toContain('   locations: none → video via Team calls (Jitsi)')
+    expect([...(writes.updated[0]?.pages.keys() ?? [])]).toEqual(['p2'])
+  })
 })

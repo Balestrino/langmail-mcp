@@ -1,12 +1,14 @@
 ---
 title: "update_booking_pages"
-description: "Change only what the user asks on booking pages: lengths, hours, notice, buffers, limits, approval, audience, pause, rename or a new link. Reports each change from what to what."
-keywords: ["update_booking_pages", "booking page", "booking link", "scheduling link", "pause booking page", "rename booking page", "mcp tool"]
+description: "Change only what the user asks on booking pages: lengths, hours, notice, buffers, limits, where the meeting happens, the questions bookers answer, approval, audience, pause, rename or a new link. Reports each change from what to what."
+keywords: ["update_booking_pages", "booking page", "booking link", "scheduling link", "pause booking page", "rename booking page", "meeting location", "video call", "booking questions", "mcp tool"]
 ---
 
 Changes booking pages the user names: one entry per page, up to 25, each with only the settings to change. Everything left out stays exactly as it was, including the settings this tool does not take. The result says, per page, what changed from what to what, in the words [`list_booking_pages`](/reference/mcp/list-booking-pages) prints, and gives the page's link.
 
-Settings are in the user's units, as [`create_booking_pages`](/reference/mcp/create-booking-pages) takes them: lengths, notice and buffers in minutes, how far ahead in days. A list given (`lengths`) replaces the old one. `null` removes a limit, how far ahead people can book, or the description; `0` minutes is no notice or no buffer.
+Settings are in the user's units, as [`create_booking_pages`](/reference/mcp/create-booking-pages) takes them: lengths, notice and buffers in minutes, how far ahead in days. A list given (`lengths`, `locations`, `questions`) replaces the old one, and `[]` removes every location or question. `null` removes a limit, how far ahead people can book, or the description; `0` minutes is no notice or no buffer.
+
+`locations` and `questions` take the shapes [`create_booking_pages`](/reference/mcp/create-booking-pages#locations-and-questions) describes. Bookings name the question they answered by a key the agent never sees, so a question whose label stays (in any case) keeps its key, and [`list_bookings`](/reference/mcp/list-bookings) still shows earlier bookings' answers under it; a new label gets a new key. A location of the same type and label keeps its key the same way. A kept question or location also keeps what only the web interface sets, such as a question's placeholder and help text.
 
 A page is named by its name (any case) or its slug. A page not found refuses that entry and lists every page; a page named twice in one call, or an entry with nothing to change, is refused too.
 
@@ -38,6 +40,8 @@ The tool is an account write and is offered at Change, never send and Everything
     <ParamField body="maxPerDay" type="integer | null">Most bookings a day through this page; `null` removes the limit.</ParamField>
     <ParamField body="maxPerWeek" type="integer | null">Most bookings a week; `null` removes the limit.</ParamField>
     <ParamField body="maxPerMonth" type="integer | null">Most bookings a month; `null` removes the limit.</ParamField>
+    <ParamField body="locations" type="object[]">Where the meeting happens, up to 10, as `create_booking_pages` takes them; replaces the page's locations.</ParamField>
+    <ParamField body="questions" type="object[]">What the booker answers, up to 50, as `create_booking_pages` takes them; replaces the page's questions.</ParamField>
     <ParamField body="approval" type="string">`each_booking` or `none`.</ParamField>
     <ParamField body="audience" type="string">`anyone_with_link`, `signed_in` or `organization`.</ParamField>
     <ParamField body="visibility" type="string">`listed` or `unlisted`.</ParamField>
@@ -83,3 +87,4 @@ An entry that is not applied gets a line saying why, and the call is an error on
 - `the mail server refused its new schedule: …`
 - `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`
 - `this account may not publish pages that anyone with the link can book. …`
+- The refusals for `locations` and `questions` that [`create_booking_pages`](/reference/mcp/create-booking-pages#errors) lists, such as a video provider the account does not have.
