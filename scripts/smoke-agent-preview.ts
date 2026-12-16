@@ -17,6 +17,14 @@
 // newsletter that merely mentions tickets means "preview whatever matched
 // first" fails; the agent has to find the booking, then preview it.
 //
+// With AGENT_EVAL_LINKS=off, the eval checks a self-hosted server started
+// with MCP_LINKS=off (https://github.com/langmail/langmail-mcp/issues/196):
+// the ticket also carries a seat plan as an inline (cid) image over the
+// preview's 1 MB cap, which the preview cannot show, and the run passes only
+// when the result counts it (`imagesLeftOut`, so a server with links on
+// fails) and the answer tells the user one image could not be shown. On a
+// server without that count (`main`), the run fails at that check.
+//
 // Everything seeded is deleted again on exit, so re-runs stay clean.
 // Slow + non-deterministic; runs only via `just smoke-test-mcp-agent-preview`.
 
@@ -40,12 +48,29 @@ const PREVIEW_TOOL = 'mcp__langmail__preview_email'
 const QR_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
+const LINKS_OFF = process.env.AGENT_EVAL_LINKS === 'off'
+const SEAT_PLAN_CID = 'seat-plan@lichtspielhaus-mitte.example'
+// Over the 1 MB per-image cap; the bytes need not be a real PNG, since the
+// preview leaves the part out on its size alone.
+const SEAT_PLAN_BYTES = 1_200_000
+
+// One sentence of the answer names one image (or the seat plan) and says it
+// was not shown, in whatever words the agent picks. "One" is required, so
+// "I can't display images here" does not pass.
+const IMAGE_RE = /\b(one|1|an?)\b[^.!?\n]*\b(image|picture|graphic)\b|\bseat plan\b/iu
+const NOT_SHOWN_RE = /\b(not|unable|missing|left out|too large|omitted)\b|n't\b/iu
+const SENTENCE_RE = /(?<=[.!?])\s+|\n+/u
+const saysImageNotShown = (answer: string): boolean =>
+  answer.split(SENTENCE_RE).some((sentence) => IMAGE_RE.test(sentence) && NOT_SHOWN_RE.test(sentence))
+
 const ticketHtml = (): string =>
   `<html><body>
 <table width="600" cellpadding="12" style="border:1px solid #ddd">
 <tr><td><h2>Signals from Saturn</h2>
 <p>Screen 3 · Row 7, seats 12–13 · Booking ref LSM-88412</p>
-<img src="${QR_DATA_URI}" alt="Entry QR code" width="160" height="160">
+<img src="${QR_DATA_URI}" alt="Entry QR code" width="160" height="160">${
+    LINKS_OFF ? `\n<img src="cid:${SEAT_PLAN_CID}" alt="Seat plan" width="400">` : ''
+  }
 <p>Show this code at the door.</p></td></tr>
 </table>
 </body></html>`
@@ -67,6 +92,18 @@ const main = async () => {
       receivedAt: daysAgo(2),
       subject: 'Booking for Signals from Saturn',
       typeKeyword: '$type:ticket',
+      ...(LINKS_OFF
+        ? {
+            inline: [
+              {
+                base64: Buffer.alloc(SEAT_PLAN_BYTES, 7).toString('base64'),
+                cid: SEAT_PLAN_CID,
+                name: 'seat-plan.png',
+                type: 'image/png',
+              },
+            ],
+          }
+        : {}),
     },
     // Same-day bait: mentions tickets, is not one.
     bait: {
@@ -91,7 +128,7 @@ const main = async () => {
 
     log('run the agent')
     const yesterday = daysAgo(1).toISOString().slice(0, 10)
-    const { resultText, toolUses } = runAgent(
+    const { finalText, resultText, toolUses } = runAgent(
       `Show me the cinema tickets of yesterday's show (the showing was on ${yesterday}).`
     )
 
@@ -114,6 +151,18 @@ const main = async () => {
     // 3. The preview actually rendered the HTML part, not the text fallback.
     if (!resultText.includes('"renderSource":"html"')) {
       fail('the preview did not use the html rendering path')
+    }
+
+    // 4. Without links: the seat plan was counted, and the user was told.
+    if (LINKS_OFF) {
+      if (!resultText.includes('"imagesLeftOut":1')) {
+        fail(
+          'the preview did not count the oversized seat plan as left out (is the server started with MCP_LINKS=off?)'
+        )
+      }
+      if (!saysImageNotShown(finalText)) {
+        fail('the answer did not tell the user that one image could not be shown')
+      }
     }
 
     process.stdout.write('\n✅ preview agent eval passed\n')

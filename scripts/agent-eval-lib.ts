@@ -267,6 +267,9 @@ export interface Fixture {
   // Makes the message multipart/alternative: `body` is the text/plain part and
   // this the text/html part, the way Apple Mail stages a draft.
   htmlAlternative?: string
+  // Inline parts the body references as `cid:<cid>`: the message becomes
+  // multipart/related. Not combined with `attachments` or `htmlAlternative`.
+  inline?: (FixtureAttachment & { cid: string })[]
   receivedAt: Date
   subject: string
   typeKeyword?: string
@@ -287,6 +290,9 @@ const rfc822 = (f: Fixture, to: string): string => {
     ...(f.headers ?? []),
   ]
   const bodyType = `${f.contentType ?? 'text/plain'}; charset=utf-8`
+  if (f.inline?.length && (f.attachments?.length || f.htmlAlternative !== undefined)) {
+    throw new Error('a fixture with inline parts takes no attachments or htmlAlternative')
+  }
   if (f.htmlAlternative !== undefined) {
     const boundary = `alt-${crypto.randomUUID()}`
     return [
@@ -302,6 +308,30 @@ const rfc822 = (f: Fixture, to: string): string => {
       'Content-Type: text/html; charset=utf-8',
       '',
       f.htmlAlternative,
+      `--${boundary}--`,
+      '',
+    ].join('\r\n')
+  }
+  if (f.inline?.length) {
+    const boundary = `related-${crypto.randomUUID()}`
+    return [
+      ...headers,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/related; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      `Content-Type: ${bodyType}`,
+      '',
+      f.body,
+      ...f.inline.flatMap((file) => [
+        `--${boundary}`,
+        `Content-Type: ${file.type}; name="${file.name}"`,
+        'Content-Transfer-Encoding: base64',
+        `Content-ID: <${file.cid}>`,
+        `Content-Disposition: inline; filename="${file.name}"`,
+        '',
+        file.base64.match(BASE64_LINE_RE)?.join('\r\n') ?? '',
+      ]),
       `--${boundary}--`,
       '',
     ].join('\r\n')

@@ -16,12 +16,14 @@ export interface BlobDownloadParams {
   // The session's `downloadUrl` URI template.
   downloadUrl: string
   name: string
+  // Aborts the download, body included; the headers deadline applies either way.
+  signal?: AbortSignal
   type: string
 }
 
 export const blobDownloadUrl = (
   template: string,
-  p: Omit<BlobDownloadParams, 'authorization' | 'downloadUrl'>
+  p: Omit<BlobDownloadParams, 'authorization' | 'downloadUrl' | 'signal'>
 ): string =>
   template
     .replaceAll('{accountId}', encodeURIComponent(p.accountId))
@@ -36,7 +38,7 @@ export const blobDownload = async (p: BlobDownloadParams): Promise<Response> => 
   const url = blobDownloadUrl(p.downloadUrl, p)
   // Headers-only deadline: the body is piped straight through to the consumer,
   // so a whole-exchange timeout would cut a slow attachment off mid-transfer.
-  const res = await fetchWithHeadersDeadline(url, { headers: { authorization: p.authorization } })
+  const res = await fetchWithHeadersDeadline(url, { headers: { authorization: p.authorization }, signal: p.signal })
   if (res.status !== 200) {
     throw new JmapError(res.status, `jmap blob download returned ${res.status}`)
   }

@@ -148,4 +148,16 @@ describe('when the bundle fails', () => {
       expect(await viewerHtml()).toContain('/* rebuilt */')
     })
   })
+
+  test('without links, the CSP names no server origin', () => {
+    const registerResource = mock(() => ({}))
+    const server = { registerResource } as unknown as Parameters<typeof registerEmailViewerResource>[0]
+    registerEmailViewerResource(server, PUBLIC, false)
+    const call = registerResource.mock.calls[0] as unknown as [
+      string,
+      string,
+      { _meta?: { ui?: { csp?: { resourceDomains?: string[] } } } },
+    ]
+    expect(call[2]._meta?.ui?.csp?.resourceDomains).toEqual([])
+  })
 })

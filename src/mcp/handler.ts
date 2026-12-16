@@ -211,7 +211,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
   const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl, links)
   const unsubscribeDeps = makeUnsubscribeDeps(jmapLive)
-  const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl)
+  const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl, links)
   // CalDAV tools discover against the same Stalwart base; tsdav follows
   // /.well-known/caldav to /dav/cal.
   const caldavCfg = { serverUrl: cfg.stalwartUrl }
@@ -322,7 +322,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerPreviewEmail(server, previewEmailDeps, () => ctx.token)
     // The tool's UI template (SEP-1865). Registering it also turns on the
     // `resources` capability for this per-request server.
-    registerEmailViewerResource(server, cfg.publicUrl)
+    registerEmailViewerResource(server, cfg.publicUrl, links)
     registerGetThread(server, getThreadDeps, () => ctx.token)
     registerArchiveEmails(server, fileEmailsDeps, () => ctx.token)
     registerMoveEmails(server, fileEmailsDeps, () => ctx.token)

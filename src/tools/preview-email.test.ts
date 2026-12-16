@@ -36,10 +36,16 @@ const makeDeps = (email: EmailDetailRecord | undefined, html: string): PreviewEm
   downloadHtmlPart: mock(() => Promise.resolve(new TextEncoder().encode(html))),
   emailGetDetail: mock(() => Promise.resolve(email ? [email] : [])),
   mintAttachmentTicket: mock(() => 'att-tok'),
+  downloadImagePart: mock(() => Promise.resolve({ bytes: PNG, more: false })),
+  links: true,
   mintImageToken: mock(() => 'img-tok'),
   publicUrl: PUBLIC,
+  remoteImage: mock(() => Promise.resolve({ bytes: PNG, type: 'image/png' })),
   resolveAccountId: mock(() => Promise.resolve('acct')),
 })
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+const PNG_DATA_URI = `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`
 
 describe('previewEmail', () => {
   test('returns model metadata in structuredContent and sanitized HTML in _meta', async () => {
@@ -115,6 +121,66 @@ describe('previewEmail', () => {
   })
 })
 
+describe('previewEmail without links', () => {
+  const noLinks = (email: EmailDetailRecord, html: string): PreviewEmailDeps => ({
+    ...makeDeps(email, html),
+    links: false,
+  })
+
+  test('embeds the inline and remote images as data: images, with no server URL', async () => {
+    const deps = noLinks(ticketEmail, HTML)
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    const html = (out._meta as Record<string, { html: string }>)[PREVIEW_META_KEY]?.html ?? ''
+    expect(html.split(`src="${PNG_DATA_URI}"`).length - 1).toBe(2)
+    expect(html).not.toContain(PUBLIC)
+    expect(html).not.toContain('cdn.cinema.example.com')
+    expect(deps.mintAttachmentTicket).not.toHaveBeenCalled()
+    expect(deps.mintImageToken).not.toHaveBeenCalled()
+    expect(deps.downloadImagePart).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acct', authorization: 'Bearer tok', blobId: 'Gqr' })
+    )
+    expect(deps.remoteImage).toHaveBeenCalledWith(
+      'https://cdn.cinema.example.com/banner.png',
+      1024 * 1024,
+      expect.any(AbortSignal)
+    )
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 0 })
+    expect(out.content[0]?.text).toContain('0 of its images were left out')
+  })
+
+  test('counts an inline image over the cap, without downloading it, and says so', async () => {
+    const big = { ...ticketEmail.attachments![0]!, size: 2 * 1024 * 1024 }
+    const deps = noLinks({ ...ticketEmail, attachments: [big] }, HTML)
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(deps.downloadImagePart).not.toHaveBeenCalled()
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 1 })
+    expect(out.content[0]?.text).toContain('1 of its images could not be shown')
+  })
+
+  test('counts an inline part that is not a raster image, and a refused remote one', async () => {
+    const svg = { ...ticketEmail.attachments![0]!, type: 'image/svg+xml' }
+    const deps = noLinks({ ...ticketEmail, attachments: [svg] }, HTML)
+    deps.remoteImage = mock(() => Promise.resolve(null))
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 2 })
+    const html = (out._meta as Record<string, { html: string }>)[PREVIEW_META_KEY]?.html ?? ''
+    expect(html).not.toContain('<img')
+  })
+
+  test('counts an inline part whose download holds more than the cap', async () => {
+    const deps = noLinks(ticketEmail, HTML)
+    deps.downloadImagePart = mock(() => Promise.resolve({ bytes: PNG, more: true }))
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 1 })
+  })
+
+  test('with links, the result has no count', async () => {
+    const out = await previewEmail(makeDeps(ticketEmail, HTML), { args: { id: 'e1' }, token: 'tok' })
+    expect(out.structuredContent).not.toHaveProperty('imagesLeftOut')
+    expect(out.content[0]?.text).not.toContain('images')
+  })
+})
+
 describe('registerPreviewEmail', () => {
   test('registers with the viewer template linked via _meta.ui and an output schema', () => {
     const registerTool = mock(() => ({}))
@@ -129,5 +195,14 @@ describe('registerPreviewEmail', () => {
     expect(config.outputSchema).toBeDefined()
     expect(config.annotations).toMatchObject({ readOnlyHint: true })
     expect(String(config.description)).toContain('get_email')
+    expect(Object.keys((config.outputSchema as { shape: object }).shape)).not.toContain('imagesLeftOut')
+  })
+
+  test('without links, the output schema has the optional count', () => {
+    const registerTool = mock(() => ({}))
+    const server = { registerTool } as unknown as Parameters<typeof registerPreviewEmail>[0]
+    registerPreviewEmail(server, { ...makeDeps(ticketEmail, HTML), links: false }, () => 'tok')
+    const [, config] = registerTool.mock.calls[0] as unknown as [string, { outputSchema: { shape: object } }]
+    expect(Object.keys(config.outputSchema.shape)).toContain('imagesLeftOut')
   })
 })

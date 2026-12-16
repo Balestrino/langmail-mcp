@@ -175,7 +175,7 @@ const upstreamError = (): Response => new Response('upstream error\n', { status:
 // directly, and this proxy serves from our origin.
 const RASTER_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
 
-const isRasterImageType = (contentType: string): boolean => {
+export const isRasterImageType = (contentType: string): boolean => {
   const bare = (contentType.split(';')[0] ?? '').trim().toLowerCase()
   return RASTER_TYPES.has(bare)
 }
@@ -336,6 +336,58 @@ const fetchPinned = async (
   throw lastError
 }
 
+// A remote image fetched and checked: the response is ok, of a raster type,
+// and declares no more than `maxBytes`. The body is the caller's to read under
+// that cap. Shared by the proxy route and the in-process embedding of a
+// preview without links (embed-images.ts).
+export type CheckedImage = { body: ReadableStream<Uint8Array> | null; ok: true; type: string } | { ok: false }
+
+export interface ImageFetchOptions {
+  pinnedFetch?: PinnedFetch
+  resolve?: ResolveHost
+}
+
+export const fetchCheckedImage = async (
+  raw: string,
+  maxBytes: number,
+  signal: AbortSignal,
+  { pinnedFetch = createPinnedFetch(), resolve = resolveHost }: ImageFetchOptions = {}
+): Promise<CheckedImage> => {
+  // The mint-time check again: the in-process path mints nothing.
+  if (!isProxyableImageUrl(raw)) {
+    return { ok: false }
+  }
+  const url = new URL(raw)
+  let upstream: Response
+  try {
+    const candidates = await pinCandidates(url.hostname, resolve, signal)
+    if (candidates.length === 0) {
+      // Logs neither the URL nor the resolved addresses: both are sender
+      // infrastructure (see below).
+      logger.warn('image proxy upstream has no public address')
+      return { ok: false }
+    }
+    upstream = await fetchPinned(url, candidates, pinnedFetch, signal)
+  } catch {
+    // Log carries no URL: the target embeds sender infrastructure and the
+    // occasional tracking id (REVIEW.md: no request bodies/PII in logs).
+    // A timeout during DNS is told apart from a failed connection.
+    logger.warn(signal.aborted ? 'image proxy upstream timed out' : 'image proxy upstream fetch failed')
+    return { ok: false }
+  }
+  const type = upstream.headers.get('content-type') ?? ''
+  // The declared length is a fast reject; the caller enforces the cap on the
+  // real bytes for chunked/lying upstreams.
+  const length = Number(upstream.headers.get('content-length') ?? '0')
+  if (!(upstream.ok && isRasterImageType(type)) || length > maxBytes) {
+    logger.warn({ status: upstream.status }, 'image proxy upstream not a usable image')
+    // Releases the upstream connection now rather than at the deadline.
+    upstream.body?.cancel().catch(() => undefined)
+    return { ok: false }
+  }
+  return { body: upstream.body, ok: true, type }
+}
+
 export const createImageProxy = (
   store: ImageProxyStore,
   pinnedFetch: PinnedFetch = createPinnedFetch(),
@@ -347,34 +399,12 @@ export const createImageProxy = (
     if (!raw) {
       return notFound()
     }
-    const url = new URL(raw)
-    let upstream: Response
     // One deadline for the DNS lookup and the fetch together.
-    const signal = AbortSignal.timeout(timeoutMs)
-    try {
-      const candidates = await pinCandidates(url.hostname, resolve, signal)
-      if (candidates.length === 0) {
-        // Logs neither the URL nor the resolved addresses: both are sender
-        // infrastructure (see below).
-        logger.warn('image proxy upstream has no public address')
-        return upstreamError()
-      }
-      upstream = await fetchPinned(url, candidates, pinnedFetch, signal)
-    } catch {
-      // Log carries no URL: the target embeds sender infrastructure and the
-      // occasional tracking id (REVIEW.md: no request bodies/PII in logs).
-      // A timeout during DNS is told apart from a failed connection.
-      logger.warn(signal.aborted ? 'image proxy upstream timed out' : 'image proxy upstream fetch failed')
-      return upstreamError()
-    }
-    const type = upstream.headers.get('content-type') ?? ''
-    // The declared length is a fast reject; byteLimit below enforces the cap
-    // on the real bytes for chunked/lying upstreams.
-    const length = Number(upstream.headers.get('content-length') ?? '0')
-    if (!(upstream.ok && isRasterImageType(type)) || length > MAX_IMAGE_BYTES) {
-      logger.warn({ status: upstream.status }, 'image proxy upstream not a usable image')
-      // Releases the upstream connection now rather than at the deadline.
-      upstream.body?.cancel().catch(() => undefined)
+    const image = await fetchCheckedImage(raw, MAX_IMAGE_BYTES, AbortSignal.timeout(timeoutMs), {
+      pinnedFetch,
+      resolve,
+    })
+    if (!image.ok) {
       return upstreamError()
     }
     const headers = new Headers({
@@ -383,13 +413,13 @@ export const createImageProxy = (
       // away from the raster type, and a sandbox with no capabilities if a
       // browser ever navigates to this URL directly.
       'content-security-policy': "sandbox; default-src 'none'",
-      'content-type': type,
+      'content-type': image.type,
       'x-content-type-options': 'nosniff',
     })
     // No content-length forwarded: the pinned fetch decompresses a
     // gzip/brotli-encoded upstream, so the header would describe the encoded
     // bytes and make browsers truncate the image. Chunked streaming is fine.
     // Streamed through, never buffered.
-    return new Response(upstream.body?.pipeThrough(byteLimit(MAX_IMAGE_BYTES)) ?? null, { headers })
+    return new Response(image.body?.pipeThrough(byteLimit(MAX_IMAGE_BYTES)) ?? null, { headers })
   }
 }

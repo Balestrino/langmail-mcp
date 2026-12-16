@@ -162,9 +162,9 @@ container without a published port is not. Two settings change that:
   says nothing was uploaded and names `MCP_LINKS`, with or without a folder,
   since the folder takes no uploads yet
   (https://github.com/langmail/langmail-mcp/issues/197); `replace_file` with
-  `text` still works. `preview_email` still renders, but its images and
-  attachment links do not open
-  (https://github.com/langmail/langmail-mcp/issues/196). `MCP_LINKS=auto` is
+  `text` still works. `preview_email` fetches the message's images itself and puts
+  them into the preview as `data:` images, within size and time limits, and
+  says how many it left out (`docs/reference/mcp/preview-email.mdx`). `MCP_LINKS=auto` is
   on only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`,
   `localhost`) or `MCP_PUBLIC_URL` is set.
 

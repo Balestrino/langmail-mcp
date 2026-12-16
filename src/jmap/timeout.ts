@@ -28,8 +28,10 @@ export const fetchWithHeadersDeadline = async (
 ): Promise<Response> => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(new Error(`upstream did not respond within ${ms}ms`)), ms)
+  // A caller's own signal aborts it as well, body included.
+  const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal
   try {
-    return await fetch(input, { ...init, signal: controller.signal })
+    return await fetch(input, { ...init, signal })
   } finally {
     clearTimeout(timer)
   }

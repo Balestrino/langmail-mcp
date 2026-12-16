@@ -30,16 +30,20 @@ export const emailViewerHtml = (): Promise<string> => {
   return cached
 }
 
-export const registerEmailViewerResource = (server: McpServer, publicUrl: string): void => {
+// `links` false: nothing serves this server's links (self-hosted MCP_LINKS
+// off), the preview embeds its images as data: URIs, which the host's default
+// CSP allows, and the template names no server origin.
+export const registerEmailViewerResource = (server: McpServer, publicUrl: string, links = true): void => {
   // CSP wants origins; MCP_PUBLIC_URL may carry a trailing slash or path.
-  const origin = new URL(publicUrl).origin
+  const resourceDomains = links ? [new URL(publicUrl).origin] : []
   // Annotated because ui is hoisted into a const to serve both sites below:
   // excess-property checking only reaches fresh literals, so without the
   // SDK's own shape a misspelled key would travel straight to the host.
   const ui: McpUiResourceMeta = {
     // Images — cid capability URLs and proxied remote images — load from
-    // this server only. No connectDomains: the view makes no fetches.
-    csp: { resourceDomains: [origin] },
+    // this server only, or, without links, from nowhere. No connectDomains:
+    // the view makes no fetches.
+    csp: { resourceDomains },
     prefersBorder: true,
   }
   registerAppResource(

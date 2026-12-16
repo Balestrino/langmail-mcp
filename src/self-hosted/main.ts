@@ -91,8 +91,8 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   }
   const listenUrl = server ? defaultPublicUrl(config.host, server.port) : undefined
   // Without a listener no link is minted that opens: the download and upload
-  // tools say so (tools/delivery.ts). preview_email's links still point here
-  // (https://github.com/langmail/langmail-mcp/issues/196).
+  // tools say so (tools/delivery.ts), and preview_email embeds its images
+  // (email-render/embed-images.ts).
   const publicUrl = config.publicUrl ?? listenUrl ?? defaultPublicUrl(config.host, 80)
   const stopListener = async (): Promise<void> => {
     await server?.stop()

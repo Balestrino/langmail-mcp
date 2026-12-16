@@ -45,11 +45,13 @@ Preview of "Your tickets for Friday" prepared (html rendering). On clients with 
 | `tags` | The message's email type and labels, such as `ticket` or `receipt` |
 | `attachmentCount` | Attached files, not counting inline images that are part of the rendering |
 | `renderSource` | `html` when the preview shows the message's HTML, `text` when it falls back to the plain-text body |
+| `imagesLeftOut` | Only on a self-hosted server without links: the images in the message the preview does not show |
 
 ## What the user sees
 
 - The message's own HTML, with its layout, tables and inline styles. Scripts, event handlers, forms and embedded frames are removed.
 - Images never load from the sender's servers. Inline images (`cid:`) load through a short-lived capability URL under `https://mcp.langmail.me/attachments/…`, and remote images through Langmail's image proxy, so the sender cannot track when the message was opened. Embedded raster images (`data:image/…`) show as they are. Any other image is dropped.
+- On a self-hosted server without links (`MCP_LINKS=off`), nothing serves those URLs, so the server fetches the inline and remote images while it prepares the preview and puts them into it as `data:image/…` images. Remote images go through the image proxy's checks, so the sender still never sees the user's client, and the viewer template names no server origin. An image over 1 MB, not a raster image (PNG, JPEG, GIF, WebP, AVIF), not reachable, or beyond 4 MB of images in all is left out. The fetches run six at a time and get 10 seconds in all; what has not arrived by then is left out too. The result counts what was left out in `imagesLeftOut` and in its text, so the agent can tell the user, for example `Preview of "Your tickets for Friday" prepared (html rendering). 1 of its images could not be shown (too large, not a picture, or not reachable in time); tell the user. …`.
 - A message is shown as its plain text, or `(no text body)` when it has none, when it has no HTML part, when the HTML part is over 2,000,000 bytes or of unknown size, or when the HTML part cannot be downloaded or is empty.
 
 ## Errors
