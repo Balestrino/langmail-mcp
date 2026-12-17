@@ -114,3 +114,16 @@ test('narrowed tools at no-send, in full', async () => {
   const list = (await rpc(true, 'tools/list', {}, 'no-send')) as { tools: { name: string }[] }
   expect(list.tools.filter((tool) => narrowed.has(tool.name))).toMatchSnapshot()
 })
+
+// A strict input schema is only worth something if the server enforces it: an
+// unknown key comes back as an error before the tool reaches the calendar.
+describe('strict tool input', () => {
+  test('respond_to_event refuses the singular recurrenceId instead of answering the whole series', async () => {
+    const result = (await rpc(false, 'tools/call', {
+      arguments: { recurrenceId: '2026-12-22T09:00:00Z', response: 'decline', uid: 'sync@example.com' },
+      name: 'respond_to_event',
+    })) as { content: { text: string }[]; isError?: boolean }
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('recurrenceId')
+  })
+})

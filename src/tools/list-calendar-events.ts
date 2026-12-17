@@ -280,7 +280,8 @@ export const registerListCalendarEvents = (
         'response status for that occurrence, uid, and for an occurrence its recurrenceId and the rule of the ' +
         'series it belongs to (repeats). Pass the uid ' +
         '(and recurrenceId, to touch one occurrence only) to update_calendar_event or ' +
-        'delete_calendar_event; the returned attendee list is the current membership those tools edit, ' +
+        'delete_calendar_event, or the uid and recurrenceIds to respond_to_event to answer only some ' +
+        'occurrences of an invitation; the returned attendee list is the current membership those tools edit, ' +
         'so read it here before removing or adding attendees rather than guessing. Defaults to the ' +
         'user’s default calendar. Birthdays are not calendar events here; for upcoming birthdays use ' +
         'list_upcoming_birthdays. Tasks and reminders from a task app are not calendar events here; use list_tasks. ' +
