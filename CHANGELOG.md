@@ -1,3 +1,13 @@
+# [3.1.0](https://github.com/langmail/langmail-mcp/compare/v3.0.0...v3.1.0) (2026-12-17)
+
+### Bug Fixes
+
+* **booking:** ask before a public booking page at Everything too ([#225](https://github.com/langmail/langmail-mcp/issues/225)) ([fa45901](https://github.com/langmail/langmail-mcp/commit/fa4590161454b90f1ee4d5aa58ba68cb98d1ccde)), closes [#206](https://github.com/langmail/langmail-mcp/issues/206)
+
+### Features
+
+* **calendar:** answer single occurrences of a repeating invitation ([#226](https://github.com/langmail/langmail-mcp/issues/226)) ([ce020a9](https://github.com/langmail/langmail-mcp/commit/ce020a997fa800588801bd4c191cddf8fefc3888)), closes [#221](https://github.com/langmail/langmail-mcp/issues/221)
+
 # [3.0.0](https://github.com/langmail/langmail-mcp/compare/v2.1.0...v3.0.0) (2026-12-16)
 
 ### Bug Fixes
