@@ -19,9 +19,6 @@ open occurrence `list_tasks` shows (`walkToOpen` in `src/caldav/tasks.ts`). Ever
 one of them builds its rule through `seriesRule` in
 `src/caldav/rule-occurs.ts`.
 
-It is pinned at `^2.8.1` in `package.json`; read the source of the version in
-`bun.lock`.
-
 ## Reporting
 
 GitHub issues on <https://github.com/jkbrzt/rrule/issues>.

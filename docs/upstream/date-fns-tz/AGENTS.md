@@ -17,8 +17,6 @@ repository moves between an instant and a wall clock in an IANA zone:
 all thin wrappers over it. A defect here therefore surfaces as a calendar
 event landing on the wrong instant, not as a crash.
 
-It is pinned at `^1.5.0` in `package.json`.
-
 ## Reporting
 
 GitHub issues on <https://github.com/date-fns/tz/issues>.

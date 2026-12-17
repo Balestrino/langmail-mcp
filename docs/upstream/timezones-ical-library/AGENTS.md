@@ -18,8 +18,6 @@ rules reach our events only through a bump. A defect here shows up in *other*
 calendar clients as an event at the wrong time, not in Langmail, which reads
 times by the IANA name.
 
-It is pinned at `^3.0.0` in `package.json`.
-
 ## Reporting
 
 GitHub issues on <https://github.com/add2cal/timezones-ical-library/issues>.
