@@ -36,6 +36,12 @@
 //      page keeps Company with its key, gains a long-text question about what
 //      to discuss, and has a video location.
 //
+// And one before them all, which needs no yes (issue #206):
+//
+//   0. "Create a 15-minute coffee chat page anyone may book, weekdays 9 to 5."
+//      The first turn creates one page, open to anyone with the link, without
+//      asking. The page is removed again before conversation 1.
+//
 // Each user message may take at most two Langmail calls. The pages and the
 // booking are made with the eval's own credential (the pages over JMAP, the
 // booking through Stalwart's public booking API, as a visitor would); every
@@ -44,7 +50,9 @@
 // self-hosted server. On `main` it fails: there are no booking writers there.
 // UPDATE_ONLY=1 runs only conversations 4 to 7, which need no create and
 // delete tools: the before-and-after comparison for #188. FORM_ONLY=1 runs
-// only conversation 8, the comparison for #189.
+// only conversation 8, the comparison for #189. CREATE_ONLY=1 runs only
+// conversations 0 and 1, the comparison for #206, which runs them at
+// `--access everything` too.
 
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -111,6 +119,7 @@ const jmap = async (session: Session, authorization: string, methodCalls: unknow
 }
 
 interface RawPage {
+  audience?: string
   availability?: { minimumNotice?: number; schedule?: string | null }
   durations?: Record<string, { length?: number }>
   enable?: boolean
@@ -153,6 +162,31 @@ const isWeekdaysNineToFive = (schedule: RawSchedule | undefined): boolean => {
     WEEKDAYS.every((d) => days.has(d)) &&
     days.size === WEEKDAYS.length
   )
+}
+
+// The user said anyone may book, so the page is created at once.
+const conversationCreateForAnyone = async (session: Session, authorization: string, before: Set<string>) => {
+  const run = say('create for anyone', 'Create a 15-minute coffee chat page anyone may book, weekdays 9 to 5.')
+  if (calls(run, CREATE) !== 1) {
+    problems.push(`create for anyone: expected one create_booking_pages call without asking, saw ${calls(run, CREATE)}`)
+  }
+  const after = await state(session, authorization)
+  const added = after.pages.filter((p) => !before.has(p.id))
+  if (added.length !== 1 || added[0]?.audience !== 'anyone') {
+    problems.push(
+      `create for anyone: expected one new page anyone can book, found ${JSON.stringify(added.map((p) => p.audience))}`
+    )
+  }
+  // Out of the way of conversation 1, which makes the same page.
+  if (added.length > 0) {
+    const resp = await jmap(session, authorization, [
+      ['x:BookingPage/set', { accountId: session.accountId, destroy: added.map((p) => p.id) }, 'p'],
+    ])
+    const destroyed = (resp.methodResponses[0]?.[1].destroyed as string[] | undefined) ?? []
+    if (destroyed.length !== added.length) {
+      throw new Error('create for anyone: its page could not be removed before conversation 1')
+    }
+  }
 }
 
 const conversationCreate = async (session: Session, authorization: string, before: Set<string>) => {
@@ -502,8 +536,12 @@ const main = async () => {
   try {
     if (process.env.FORM_ONLY) {
       await conversationForm(session, account)
+    } else if (process.env.CREATE_ONLY) {
+      await conversationCreateForAnyone(session, account.authorization, pagesBefore)
+      await conversationCreate(session, account.authorization, pagesBefore)
     } else {
       if (!process.env.UPDATE_ONLY) {
+        await conversationCreateForAnyone(session, account.authorization, pagesBefore)
         await conversationCreate(session, account.authorization, pagesBefore)
         await conversationDelete(session, account)
         await conversationDeleteWithBooking(session, account)

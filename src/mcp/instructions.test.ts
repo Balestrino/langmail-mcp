@@ -245,6 +245,20 @@ describe('server instructions per access level', () => {
     expect(await sentInstructions('on', 'no-send')).not.toContain('booking')
   })
 
+  test('both levels that write carry the same booking-page line, outside the confirm-first exception', async () => {
+    const pagesLine = (text: string) => text.split('\n').filter((line) => line.startsWith('- Booking pages:'))
+    for (const sharing of ['booking', 'bookingSelfHosted'] as const) {
+      const everything = await sentInstructions(sharing)
+      const noSend = await sentInstructions(sharing, 'no-send')
+      expect(pagesLine(everything)).toHaveLength(1)
+      expect(pagesLine(everything)).toEqual(pagesLine(noSend))
+      expect(pagesLine(everything)[0]).toContain('unless the user said anyone may book')
+      const confirmFirst = everything.split('\n').find((line) => line.startsWith('Confirm first:')) ?? ''
+      expect(confirmFirst).toContain('approve_bookings')
+      expect(confirmFirst).not.toContain('_booking_pages')
+    }
+  })
+
   test('a lower level says where the user changes it', async () => {
     expect(await sentInstructions('on', 'read-only')).toContain('Access: Read only.')
     expect(await sentInstructions('on', 'read-only')).toContain('under Access in Langmail')

@@ -215,7 +215,14 @@ export const fakeBookingDeps = (
   createPages: (_token, request) => {
     options.writes?.created.push(request)
     const outcomes = new Map<string, BookingSetOutcome>()
+    // As bookingPagesCreate: a page that needs a refused new schedule is not
+    // sent.
+    const refused = new Set(options.profileError ? request.schedules.map((sc) => sc.name) : [])
     for (const [key, create] of request.pages) {
+      if (options.profileError && create.schedule !== undefined && refused.has(create.schedule)) {
+        outcomes.set(key, { error: options.profileError, ok: false })
+        continue
+      }
       const outcome = options.createOutcome?.(key) ?? { id: `new-${key}`, ok: true }
       outcomes.set(key, outcome)
       if (outcome.ok) {

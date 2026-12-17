@@ -114,6 +114,7 @@ A page that is not created gets a line saying why, and the call is an error only
 - `no schedule named <name>. Schedules: …`, with each schedule's hours.
 - `a schedule named <name> already has other hours (…), and schedules are never changed here. …`
 - `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`
+- `the mail server refused the new schedule <name> that its hours need, so the page was not sent: <reason>.`, for the page that adds the schedule and any later page in the same call that reuses it.
 - `this account may not publish pages that anyone with the link can book. Pass audience signed_in or organization, or the mail server’s admin allows it.`
 - `the account has no video provider named <name>. Video providers: …`, with each provider's name and kind, or that the account has none.
 - `more than one video provider is a <kind>: pass its name. …`

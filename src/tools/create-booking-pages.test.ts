@@ -232,22 +232,28 @@ describe('createBookingPages', () => {
     expect(text(result)).toContain('1. Public: not created: the mail server made it paused')
   })
 
-  test('a refused schedule refuses its page and says why', async () => {
+  test('a refused schedule refuses each page that needs it, naming the schedule and the reason', async () => {
     const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', [], undefined, {
-      createOutcome: () => ({
-        error: {
-          description: 'No schedule with this name',
-          existingId: null,
-          properties: [],
-          type: 'invalidProperties',
-        },
-        ok: false,
-      }),
       profile: profile(),
       profileError: { description: 'Too many schedules', existingId: null, properties: [], type: 'validationFailed' },
     })
-    const txt = text(await createBookingPages(deps, { args: { pages: [coffee as never] }, token: 't' }))
-    expect(txt).toContain('Its new schedule was refused too: Too many schedules.')
+    const txt = text(
+      await createBookingPages(deps, {
+        args: {
+          pages: [coffee as never, { ...coffee, name: 'Tea chat' } as never, { audience: 'signed_in', name: 'Intro' }],
+        },
+        token: 't',
+      })
+    )
+    // The second page reuses the schedule the first adds.
+    for (const name of ['1. Coffee chat', '2. Tea chat']) {
+      expect(txt).toContain(
+        `${name}: not created: the mail server refused the new schedule Coffee chat that its hours need, so the page was not sent: Too many schedules.\n`
+      )
+    }
+    expect(txt).toContain('3. Intro: created')
+    expect(txt).not.toContain('refused it')
+    expect(txt).not.toContain('refused too')
     expect(txt).not.toContain('New schedule(s)')
   })
 
