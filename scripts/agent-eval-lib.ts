@@ -643,9 +643,17 @@ let lastToolCalls: number | null = null
 // `mcp__langmail__*`.
 // `stdio`: a server the agent starts itself over stdio, named the same way,
 // in place of either.
-const mcpConfig = (stdio?: StdioServer): { cleanup: () => void; path: string; toolPrefix: string } => {
+// `others`: more stdio servers beside it, by name, such as a stub of another
+// product's MCP server; they need AGENT_EVAL_MCP_URL or `stdio`.
+const mcpConfig = (
+  stdio?: StdioServer,
+  others: Record<string, StdioServer> = {}
+): { cleanup: () => void; path: string; toolPrefix: string } => {
   const url = evalMcpUrl
   if (!(url || stdio)) {
+    if (Object.keys(others).length > 0) {
+      throw new Error('other MCP servers need AGENT_EVAL_MCP_URL or a stdio server')
+    }
     // Absolute, so it holds for an agent started in another directory (`cwd`).
     return { cleanup: () => undefined, path: resolve('.mcp.json'), toolPrefix: LANGMAIL_TOOL }
   }
@@ -654,7 +662,12 @@ const mcpConfig = (stdio?: StdioServer): { cleanup: () => void; path: string; to
   const server = stdio
     ? { args: stdio.args, command: stdio.command, type: 'stdio' }
     : { headers: { Authorization: auth().mcp }, type: 'http', url }
-  const servers = { [LOCAL_SERVER]: server }
+  const servers = {
+    ...Object.fromEntries(
+      Object.entries(others).map(([name, o]) => [name, { args: o.args, command: o.command, type: 'stdio' }])
+    ),
+    [LOCAL_SERVER]: server,
+  }
   writeFileSync(path, JSON.stringify({ mcpServers: servers }), { mode: 0o600 })
   return { cleanup: () => rmSync(dir, { force: true, recursive: true }), path, toolPrefix: LOCAL_TOOL }
 }
@@ -668,14 +681,23 @@ export interface StdioServer {
 // message of that conversation. `stdio`: see mcpConfig. `allowedTools`: tools
 // the agent may use besides the server's, such as `Bash(curl:*)` for an eval
 // that uploads a local file; leave out for an agent that only has the server.
+// `servers`: stdio servers the agent gets beside the eval's (see mcpConfig);
+// their tools keep their `mcp__<name>__` names and are allowed.
 // `cwd`: the directory the agent starts in, such as an empty one for a request
 // this repository's own AGENTS.md would otherwise answer ("what waits for my
 // approval?").
 export const runAgent = (
   prompt: string,
-  opts: { allowedTools?: string[]; cwd?: string; resume?: string; stdio?: StdioServer } = {}
+  opts: {
+    allowedTools?: string[]
+    cwd?: string
+    resume?: string
+    servers?: Record<string, StdioServer>
+    stdio?: StdioServer
+  } = {}
 ): Trajectory => {
-  const config = mcpConfig(opts.stdio)
+  const config = mcpConfig(opts.stdio, opts.servers)
+  const otherPrefixes = Object.keys(opts.servers ?? {}).map((name) => `mcp__${name}__`)
   try {
     const proc = Bun.spawnSync(
       [
@@ -691,7 +713,7 @@ export const runAgent = (
         // the operator's session would otherwise reach their real mailbox.
         '--strict-mcp-config',
         '--allowedTools',
-        [`${config.toolPrefix}*`, ...(opts.allowedTools ?? [])].join(','),
+        [`${config.toolPrefix}*`, ...otherPrefixes.map((p) => `${p}*`), ...(opts.allowedTools ?? [])].join(','),
         '--output-format',
         'stream-json',
         '--verbose',
@@ -709,7 +731,10 @@ export const runAgent = (
     }
     const trajectory = parseTrajectory(proc.stdout.toString())
     const foreign = trajectory.toolUses.filter(
-      (t) => t.name.startsWith('mcp__') && !t.name.startsWith(config.toolPrefix)
+      (t) =>
+        t.name.startsWith('mcp__') &&
+        !t.name.startsWith(config.toolPrefix) &&
+        !otherPrefixes.some((p) => t.name.startsWith(p))
     )
     if (foreign.length > 0) {
       throw new Error(`the agent reached an MCP server other than the eval's: ${foreign.map((t) => t.name).join(', ')}`)

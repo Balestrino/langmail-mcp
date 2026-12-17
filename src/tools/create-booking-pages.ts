@@ -1,6 +1,7 @@
 // create_booking_pages tool — makes booking pages from what the user says, in
 // their units (minutes, days), and gives back each page's public link and
-// settings. Hours are an existing schedule by name or weekly hours, which
+// settings. Hours are a schedule by name (one the user has, or one an earlier
+// page in the call adds) or weekly hours, which
 // reuse a schedule with the same hours and zone or add one; an existing
 // schedule is never changed. Offered only when the server has booking
 // (mcp/handler.ts).
@@ -61,7 +62,7 @@ const pageShape = z.strictObject({
   hours: hoursShape
     .optional()
     .describe(
-      'When people can book. { schedule: "<name>" } uses an existing schedule; { weekly: […] } reuses a ' +
+      'When people can book. { schedule: "<name>" } uses that schedule; { weekly: […] } reuses a ' +
         'schedule with the same hours and zone, or creates one. Existing schedules are never changed. Left ' +
         'out: the user’s default schedule, or at any time of day when there is none.'
     ),

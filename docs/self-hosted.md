@@ -348,7 +348,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`), and `smoke-agent-booking-migrate`, which gives the agent a stub of Cal.com's MCP server beside it (`scripts/stub-calcom-mcp.ts`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types

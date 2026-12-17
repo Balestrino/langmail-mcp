@@ -376,7 +376,11 @@ export const hoursShape = z.union([
         .string()
         .trim()
         .min(1)
-        .describe('An existing schedule’s name (any case), as list_booking_pages prints it.'),
+        .describe(
+          'A schedule’s name (any case): one list_booking_pages prints, or one an earlier page in this call ' +
+            'creates. Never one the user has elsewhere, such as in another booking tool: for those hours pass ' +
+            'weekly, the same on each page, and the pages share one schedule.'
+        ),
     })
     .strict(),
   z

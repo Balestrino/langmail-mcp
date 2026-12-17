@@ -79,7 +79,7 @@ const changeShape = z.strictObject({
   hours: hoursShape
     .optional()
     .describe(
-      'When people can book on this page. { schedule: "<name>" } moves it to an existing schedule; ' +
+      'When people can book on this page. { schedule: "<name>" } moves it to that schedule; ' +
         '{ weekly: […] } moves it to a schedule with the same hours and zone, or a new one. Never changes a ' +
         'schedule, so other pages keep their hours.'
     ),

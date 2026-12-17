@@ -60,7 +60,7 @@ const locationShape = z.discriminatedUnion('type', [
   z.strictObject({ label: labelField, type: z.literal('phone_user_calls') }),
   z.strictObject({
     label: labelField,
-    number: text(50).describe('The phone number the booker calls.'),
+    number: text(50).describe('The user’s phone number, which the booker calls.'),
     type: z.literal('phone_booker_calls'),
   }),
   z.strictObject({
@@ -84,7 +84,7 @@ const locationShape = z.discriminatedUnion('type', [
 export const LOCATIONS_TEXT =
   'Where the meeting happens; the booker picks one when there are several. Types: in_person (address), ' +
   'booker_address (at the booker’s address), phone_user_calls (the user calls the booker), ' +
-  'phone_booker_calls (the booker calls a number), video (provider or link; neither: the user’s default ' +
+  'phone_booker_calls (the booker calls the user’s number), video (provider or link; neither: the user’s default ' +
   'provider), custom (text).'
 
 export const locationsField = z.array(locationShape).max(10).describe(LOCATIONS_TEXT)
