@@ -2,6 +2,7 @@
 // method response out of the batch. Extracted from email.ts when the Sieve
 // wrappers became the second consumer.
 
+import { fetchJmapOnOrigin } from './http.ts'
 import { JmapError } from './session.ts'
 import { jmapTimeoutSignal } from './timeout.ts'
 import { type JmapRequest, type JmapResponse } from './types.ts'
@@ -21,7 +22,7 @@ export const jmapCall = async <T extends JmapResponse>(
   // A shorter deadline than the default, for a call something else waits on.
   timeoutMs?: number
 ): Promise<T> => {
-  const res = await fetch(ctx.apiUrl, {
+  const res = await fetchJmapOnOrigin(ctx.apiUrl, {
     body: JSON.stringify(body),
     headers: {
       authorization: ctx.authorization,

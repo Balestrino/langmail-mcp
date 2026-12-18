@@ -72,6 +72,7 @@ const routes = createRoutes({
     ...(internalAuth
       ? { calendarShares: makeCalendarShareStore(internalAuth), customDomains: makeCustomDomainStore(internalAuth) }
       : {}),
+    allowRemoteImages: process.env.MCP_ALLOW_REMOTE_IMAGES === 'true',
     imageTokens,
     live: jmapLive,
     publicUrl: PUBLIC_URL,

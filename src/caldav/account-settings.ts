@@ -13,6 +13,7 @@
 // caller falls through to UTC. Failing open keeps event creation working even if
 // this read breaks — the only cost is the historical UTC rendering.
 
+import { fetchJmapOnOrigin } from '../jmap/http.ts'
 import { accountIdForMail, bearerAuthorization, fetchSession, jmapTimeoutSignal } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { isValidTimeZone } from './timezone.ts'
@@ -38,7 +39,7 @@ interface AccountSettingsResponse {
 const fetchAccountTimeZone = async (cfg: AccountSettingsConfig, token: string): Promise<string | null> => {
   const authorization = bearerAuthorization(token)
   const session = await fetchSession(cfg.serverUrl, authorization)
-  const res = await fetch(session.apiUrl, {
+  const res = await fetchJmapOnOrigin(session.apiUrl, {
     body: JSON.stringify({
       methodCalls: [['x:AccountSettings/get', { accountId: accountIdForMail(session), ids: ['singleton'] }, '0']],
       using: USING,

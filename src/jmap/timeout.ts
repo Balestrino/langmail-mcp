@@ -10,6 +10,8 @@
 // are legitimately slow, and this deadline exists to catch a stall, not to
 // enforce a latency budget.
 
+import { fetchJmapOnOrigin } from './http.ts'
+
 const JMAP_TIMEOUT_MS = 30_000
 
 // Bounds the whole exchange — request, response headers, response body. The
@@ -31,7 +33,7 @@ export const fetchWithHeadersDeadline = async (
   // A caller's own signal aborts it as well, body included.
   const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal
   try {
-    return await fetch(input, { ...init, signal })
+    return await fetchJmapOnOrigin(input, { ...init, signal })
   } finally {
     clearTimeout(timer)
   }

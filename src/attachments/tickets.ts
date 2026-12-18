@@ -11,13 +11,12 @@
 // in the user's file storage (its WebDAV URL) and works once, so the first
 // redeem removes it.
 
-// A day: preview_email embeds these URLs (cid inline images) in a rendering
-// the user re-opens from scrollback, and 15 minutes turned them into broken
-// icons almost immediately. Redeeming still forwards the stored bearer, so
-// the effective ceiling is the bearer's own lifetime — past that, Stalwart
-// rejects the download regardless of the ticket.
 export const TICKET_TTL_HOURS = 24
-const TICKET_TTL_MS = TICKET_TTL_HOURS * 60 * 60 * 1000
+export const DOWNLOAD_TICKET_TTL_MINUTES = 15
+const DOWNLOAD_TICKET_TTL_MS = DOWNLOAD_TICKET_TTL_MINUTES * 60 * 1000
+// The preview can reopen from scrollback, so only its inline raster images
+// get the longer window. Stalwart still checks the bound credential on use.
+const INLINE_IMAGE_TICKET_TTL_MS = TICKET_TTL_HOURS * 60 * 60 * 1000
 
 export interface BlobTicket {
   accountId: string
@@ -25,6 +24,7 @@ export interface BlobTicket {
   authorization: string
   blobId: string
   expiresAt: number
+  inlineImage?: true
   name: string
   type: string
 }
@@ -85,7 +85,8 @@ export const createTicketStore = (now: () => number = Date.now): TicketStore => 
     mint: (input) => {
       sweep()
       const token = mintToken()
-      tickets.set(token, { ...input, expiresAt: now() + TICKET_TTL_MS })
+      const ttl = 'fileUrl' in input || input.inlineImage ? INLINE_IMAGE_TICKET_TTL_MS : DOWNLOAD_TICKET_TTL_MS
+      tickets.set(token, { ...input, expiresAt: now() + ttl })
       return token
     },
   }

@@ -6,6 +6,7 @@
 // passes a credential minted by the auth service — this module never
 // mints tokens itself.
 
+import { fetchJmapOnOrigin, isJmapUrlOnOrigin } from './http.ts'
 import { jmapTimeoutSignal } from './timeout.ts'
 import { type JmapSession } from './types.ts'
 
@@ -36,36 +37,56 @@ const BASIC_RE = /^Basic /u
 export const bearerAuthorization = (credential: string): string =>
   BASIC_RE.test(credential) ? credential : `Bearer ${credential}`
 
-export const fetchSession = async (stalwartBase: string, authorization: string): Promise<JmapSession> => {
+const advertisedUrl = (body: Record<string, unknown>, key: string, origin: string): string => {
+  const value = body[key]
+  if (typeof value !== 'string' || !value) {
+    throw new JmapError(200, `malformed JMAP session response: missing ${key}`)
+  }
+  const target = URL.parse(value)
+  if (!(target && isJmapUrlOnOrigin(target, origin))) {
+    throw new JmapError(200, `JMAP ${key} must be an absolute URL on ${origin}`)
+  }
+  // Return the original template, with its RFC 6570 variables intact.
+  return value
+}
+
+interface FetchSessionOptions {
+  fetchImpl?: typeof fetch
+  signal?: AbortSignal
+}
+
+export const fetchSession = async (
+  stalwartBase: string,
+  authorization: string,
+  { fetchImpl, signal = jmapTimeoutSignal() }: FetchSessionOptions = {}
+): Promise<JmapSession> => {
   const url = `${stalwartBase.replace(TRAILING_SLASHES_RE, '')}/.well-known/jmap`
-  const res = await fetch(url, {
-    headers: { authorization },
-    signal: jmapTimeoutSignal(),
-  })
+  const res = await fetchJmapOnOrigin(url, { headers: { authorization }, signal }, fetchImpl)
   if (res.status !== 200) {
     throw new JmapError(res.status, `jmap session returned ${res.status}`)
   }
-  const body = (await res.json()) as Record<string, unknown>
-  const { apiUrl } = body
-  const { downloadUrl } = body
-  const { uploadUrl } = body
-  const { primaryAccounts } = body
-  // downloadUrl and uploadUrl are mandatory in the session resource
-  // (RFC 8620 §2) and Stalwart always sends them — a session without
-  // either is malformed.
-  if (
-    typeof apiUrl !== 'string' ||
-    typeof downloadUrl !== 'string' ||
-    typeof uploadUrl !== 'string' ||
-    typeof primaryAccounts !== 'object'
-  ) {
-    throw new JmapError(200, 'malformed jmap session response')
+  const body: unknown = await res.json().catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      return null
+    }
+    throw error
+  })
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new JmapError(200, 'malformed JMAP session response')
   }
+  const session = body as Record<string, unknown>
+  const { primaryAccounts, username } = session
+  if (!primaryAccounts || typeof primaryAccounts !== 'object' || Array.isArray(primaryAccounts)) {
+    throw new JmapError(200, 'malformed JMAP session response: missing primaryAccounts')
+  }
+
+  const { origin } = new URL(url)
   return {
-    apiUrl,
-    downloadUrl,
+    apiUrl: advertisedUrl(session, 'apiUrl', origin),
+    downloadUrl: advertisedUrl(session, 'downloadUrl', origin),
     primaryAccounts: primaryAccounts as Record<string, string>,
-    uploadUrl,
+    uploadUrl: advertisedUrl(session, 'uploadUrl', origin),
+    ...(typeof username === 'string' && username ? { username } : {}),
   }
 }
 

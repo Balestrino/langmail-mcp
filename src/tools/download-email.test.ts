@@ -63,7 +63,7 @@ describe('downloadEmail', () => {
     const txt = textOf(result)
     expect(result.isError).toBeUndefined()
     expect(txt).toContain('Your invoice for June.eml (message/rfc822, 2.3 MB)')
-    expect(txt).toContain('expires in 24 hours')
+    expect(txt).toContain('expires in 15 minutes')
     expect(txt).toContain(`${PUBLIC}/attachments/tok3n`)
     expect(txt).toContain("curl -sS -o 'Your invoice for June.eml'")
     expect(minted).toEqual([
