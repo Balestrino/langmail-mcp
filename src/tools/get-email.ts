@@ -26,6 +26,7 @@ import {
   mailboxList,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
+import { auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import { errorDetail } from './error-detail.ts'
 import { emailFolders, emailTags, formatAddressList, formatAttachmentLine } from './format.ts'
@@ -143,6 +144,7 @@ export const getEmail = async (deps: GetEmailDeps, ctx: GetEmailContext): Promis
     return errorResult(`Email not found: ${args.id}`)
   }
 
+  auditMessages([email], mailboxes)
   const header = [
     `Subject: ${email.subject ?? '(no subject)'}`,
     `From: ${formatAddressList(email.from) || '(unknown sender)'}`,

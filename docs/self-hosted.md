@@ -180,6 +180,27 @@ also carry the backend path, so the proxy must forward requests to
 `/native/attachments/…` and `/legacy/attachments/…`. Remote image loading is
 disabled, and the gateway exposes no mail, calendar or contact mutation tools.
 
+#### Optional multi-account audit log
+
+Set `MCP_AUDIT_DIR` to an existing, private directory writable by the gateway.
+The server opens a daily UTC file named `YYYY-MM-DD.jsonl` with mode 0600.
+Restrict directory access to the service and administrators and configure
+retention on the host. A failed startup write prevents launch. A failed
+append during a request withholds the response and returns HTTP 503.
+
+Each entry records the time, request UUID, operation, status, outcome,
+duration, and a client family inferred from the User-Agent when recognizable.
+The shared token allows every client to use the same mailboxes. Treat the
+client hint as unverified. Only enable `MCP_AUDIT_TRUST_CLOUDFLARE=true`
+behind a trusted tunnel that sets CF-Connecting-IP. The address identifies
+the connecting proxy or client and can be supplied by local callers.
+
+Mail events include the selected configured address, backend, message count
+and JMAP IDs, with folder IDs and names where available. Counts describe
+the page returned. A ticket redemption links to the issuing request by UUID.
+Success on a download means the upstream response was opened. The client
+may disconnect during streaming. Health checks are excluded.
+
 ### Cleartext Stalwart
 
 Every request to Stalwart carries the app password in a Basic header, so an

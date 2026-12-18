@@ -1,3 +1,4 @@
+import { isToolName } from '../access/levels.ts'
 import { createAttachmentDownload } from '../attachments/download.ts'
 import { createTicketStore } from '../attachments/tickets.ts'
 import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
@@ -8,6 +9,7 @@ import { makeJmapLive, readBounded } from '../jmap/index.ts'
 import { createMcpHandler } from '../mcp/handler.ts'
 import { basicAuthorization } from '../self-hosted/config.ts'
 import { createSelfHostedRoutes } from '../self-hosted/routes.ts'
+import { type AuditOptions, auditedTickets, auditOperation, withAudit } from './audit.ts'
 
 export interface MailAccount {
   address: string
@@ -61,7 +63,7 @@ const toolError = (id: RpcMessage['id'], message: string): Response =>
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export const createGateway = ({ accounts, authToken, publicUrl, backends }: GatewayConfig) => {
+export const createGateway = ({ accounts, authToken, publicUrl, backends }: GatewayConfig, audit?: AuditOptions) => {
   const first = accounts[0]
   if (!(authToken && first) || new Set(accounts.map((a) => a.address)).size !== accounts.length) {
     throw new Error('Missing token, empty account list or duplicate account address')
@@ -73,7 +75,7 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
   for (const [name, base] of Object.entries(backends)) {
     const backend = name as MailAccount['backend']
     const live = makeJmapLive(base)
-    const tickets = createTicketStore()
+    const tickets = audit ? auditedTickets(createTicketStore()) : createTicketStore()
     const handler = createMcpHandler({
       live,
       mode: 'self-hosted',
@@ -150,6 +152,7 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
   const callTool = async (req: Request, message: RpcMessage, params: Record<string, unknown>): Promise<Response> => {
     const name = params.name
     if (name === 'list_accounts') {
+      auditOperation(name)
       return result(message.id, {
         content: [
           {
@@ -161,14 +164,13 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
         ],
       })
     }
+    const { account: selected, ...args } = record(params.arguments) ? params.arguments : {}
+    const account = typeof selected === 'string' ? accountMap.get(selected) : undefined
     if (typeof name !== 'string' || !MAIL_TOOLS.has(name)) {
+      auditOperation('blocked_tool', account, typeof name === 'string' && isToolName(name) ? name : undefined)
       return toolError(message.id, 'Tool unavailable. This connector is read-only.')
     }
-    if (!record(params.arguments)) {
-      return toolError(message.id, 'Specify an account email address from list_accounts.')
-    }
-    const { account: selected, ...args } = params.arguments
-    const account = typeof selected === 'string' ? accountMap.get(selected) : undefined
+    auditOperation(name, account)
     if (!account) {
       return toolError(message.id, 'Specify an account email address from list_accounts.')
     }
@@ -193,6 +195,19 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
 
   const dispatch = (req: Request, message: RpcMessage): Promise<Response> => {
     const params = record(message.params) ? message.params : {}
+    const knownMethods = [
+      'initialize',
+      'tools/list',
+      'resources/read',
+      'notifications/initialized',
+      'ping',
+      'resources/list',
+      'resources/templates/list',
+      'prompts/list',
+    ]
+    if (message.method && knownMethods.includes(message.method)) {
+      auditOperation(message.method)
+    }
     switch (message.method) {
       case 'initialize':
         return initialize(req, message)
@@ -243,10 +258,11 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
   }
 
   const mcpRoutes = createSelfHostedRoutes({ mcp: { authToken, handle } })
-  return (req: Request): Promise<Response> => {
+  const route = (req: Request): Promise<Response> => {
     const url = new URL(req.url)
     const attachment = ATTACHMENT_PATH.exec(url.pathname)
     if (attachment && req.method === 'GET') {
+      auditOperation('download_request')
       const backend = backendHandlers.get(attachment[1] as MailAccount['backend'])
       if (backend && attachment[2]) {
         return backend.download(attachment[2])
@@ -257,4 +273,5 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
     }
     return Promise.resolve(new Response('not found\n', { status: 404 }))
   }
+  return audit ? withAudit(route, audit) : route
 }

@@ -10,6 +10,7 @@ import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
 import { bearerAuthorization } from '../jmap/index.ts'
+import { auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import {
   type DraftToolDeps,
@@ -59,6 +60,7 @@ export const getDraft = async (deps: DraftToolDeps, ctx: GetDraftContext): Promi
       `Draft ${ctx.args.draftId} is in Trash — it was discarded and is no longer pending. ${restoreFromTrashHint(record)}`
     )
   }
+  auditMessages([record])
   return textResult(
     `Draft (not sent):\ndraftId: ${stableDraftId(record) ?? record.id}\n${formatDraft(draftFromRecord(record), {
       threadId: record.threadId,

@@ -7,15 +7,19 @@ test('multi-account gateway routes reads to the selected backend and refuses wri
   const native = await startFakeStalwart({ username: 'alice', password: 'alice-app' })
   const legacy = await startFakeStalwart({ username: 'bob', password: 'bob-app' })
   try {
-    const gateway = createGateway({
-      accounts: [
-        { address: 'alice@example.com', username: 'alice', password: 'alice-app', backend: 'native' },
-        { address: 'bob@example.com', username: 'bob', password: 'bob-app', backend: 'legacy' },
-      ],
-      authToken: 'test-token',
-      backends: { native: native.url, legacy: legacy.url },
-      publicUrl: 'https://mcp.example.com',
-    })
+    const events: { operation: string; outcome: string; account?: string }[] = []
+    const gateway = createGateway(
+      {
+        accounts: [
+          { address: 'alice@example.com', username: 'alice', password: 'alice-app', backend: 'native' },
+          { address: 'bob@example.com', username: 'bob', password: 'bob-app', backend: 'legacy' },
+        ],
+        authToken: 'test-token',
+        backends: { native: native.url, legacy: legacy.url },
+        publicUrl: 'https://mcp.example.com',
+      },
+      { write: (event) => events.push(event) }
+    )
     const request = (method: string, params: Record<string, unknown> = {}, token = 'test-token') =>
       gateway(
         new Request('https://mcp.example.com/mcp', {
@@ -57,6 +61,17 @@ test('multi-account gateway routes reads to the selected backend and refuses wri
     expect(legacy.jmapCalls.some((jmapCall) => jmapCall.name === 'Email/query')).toBe(true)
     expect((await call('search_emails', { account: 'alice@example.com', todo: true })).isError).not.toBe(true)
     expect(native.jmapCalls.some((jmapCall) => jmapCall.name === 'Email/query')).toBe(true)
+    expect(events[0]).toMatchObject({ httpStatus: 401, outcome: 'denied' })
+    expect(events[3]).toMatchObject({ operation: 'search_emails', outcome: 'error' })
+    expect(events[4]).toMatchObject({
+      operation: 'blocked_tool',
+      blockedTool: 'mark_emails',
+      account: 'alice@example.com',
+      outcome: 'denied',
+    })
+    expect(events[5]).toMatchObject({ account: 'bob@example.com', outcome: 'success' })
+    expect(events[6]).toMatchObject({ account: 'alice@example.com', outcome: 'success' })
+    expect(JSON.stringify(events)).not.toContain('test-token')
   } finally {
     await Promise.all([native.stop(), legacy.stop()])
   }

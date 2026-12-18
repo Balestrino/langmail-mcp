@@ -16,6 +16,7 @@ import {
   emailGetDetail,
   type JmapLive,
 } from '../jmap/index.ts'
+import { auditMessages } from '../multi-account/audit.ts'
 import { ACCOUNT_WRITE, READ_ONLY } from './annotations.ts'
 import { type FileDelivery, FOLDER_SAFETY, folderFailureText, LINKS, noLinksResult, savedLine } from './delivery.ts'
 import { formatSize, shellSafeFilename } from './format.ts'
@@ -117,6 +118,7 @@ export const downloadEmail = async (deps: DownloadEmailDeps, ctx: DownloadEmailC
   if (!delivery.links) {
     return noLinksResult('saved', 'To read the message instead, use get_email.')
   }
+  auditMessages([email])
   const ticket = deps.mintTicket({ accountId, authorization, blobId: email.blobId, name, type: EML_TYPE })
   const url = `${deps.publicUrl}/attachments/${ticket}`
 

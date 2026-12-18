@@ -16,6 +16,7 @@ import {
   type ThreadEmailIdsParams,
   threadEmailIds,
 } from '../jmap/index.ts'
+import { auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import { formatEmailLine, orderById } from './format.ts'
 import { mailboxesOrNone } from './mailbox-lookup.ts'
@@ -61,6 +62,7 @@ export const getThread = async (deps: GetThreadDeps, ctx: GetThreadContext): Pro
   // Restore Thread/get's chronological (oldest-first) order and mark the
   // message the caller asked about.
   const ordered = orderById(ids, list)
+  auditMessages(ordered, mailboxes)
   const lines = ordered.map((e, i) => formatEmailLine(i + 1, e, mailboxes, { requested: e.id === args.id }))
   return textResult(`${ordered.length} message(s) in thread:\n\n${lines.join('\n\n')}`)
 }

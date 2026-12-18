@@ -34,6 +34,7 @@ import {
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { type ServerMode } from '../mode.ts'
+import { auditFolder, auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import { errorDetail } from './error-detail.ts'
 import { formatEmailLine, orderById } from './format.ts'
@@ -603,6 +604,7 @@ const renderSlices = async (
     if (newestFirst.length === 0) {
       continue
     }
+    auditMessages(newestFirst, mailboxes)
     last = { newestFirst, tier: slice.tier }
     if (slice.tier === 'some') {
       const { counts, ranked } = await rankPartial(
@@ -671,6 +673,7 @@ export const searchEmails = async (deps: SearchEmailsDeps, ctx: SearchEmailsCont
       return resolved.error
     }
     mailboxId = resolved.id
+    auditFolder(args.mailbox, mailboxId)
   }
 
   const call: SearchCall = { accountId, authorization, deps }

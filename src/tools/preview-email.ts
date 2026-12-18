@@ -31,6 +31,7 @@ import {
   readBounded,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
+import { auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import { emailTags, formatAddressList, isInlinePart } from './format.ts'
 import { bodyText, MAX_BODY_VALUE_BYTES } from './get-email.ts'
@@ -200,6 +201,7 @@ export const previewEmail = async (deps: PreviewEmailDeps, ctx: PreviewEmailCont
     return errorResult(`Email not found: ${args.id}`)
   }
 
+  auditMessages([email])
   const rawHtml = await htmlOfEmail(deps, { accountId, authorization }, email)
   const rendered = rawHtml
     ? await renderHtml(deps, { accountId, authorization }, email, rawHtml)

@@ -11,6 +11,7 @@ import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
 import { bearerAuthorization, type EmailComposeRecord } from '../jmap/index.ts'
+import { auditFolder, auditMessages } from '../multi-account/audit.ts'
 import { READ_ONLY } from './annotations.ts'
 import {
   type DraftToolDeps,
@@ -108,6 +109,7 @@ export const listDrafts = async (deps: DraftToolDeps, ctx: ListDraftsContext): P
   if (!mailboxes.drafts) {
     return errorResult('This account has no Drafts folder, so there are no staged drafts to list.')
   }
+  auditFolder('Drafts', mailboxes.drafts)
   const { records, total } = await deps.draftList({
     accountId,
     apiUrl: '',
@@ -122,6 +124,7 @@ export const listDrafts = async (deps: DraftToolDeps, ctx: ListDraftsContext): P
     ...(args.before ? { before: args.before } : {}),
     ...(args.query ? { text: args.query } : {}),
   })
+  auditMessages(records)
   const filtered = Boolean(args.after ?? args.before ?? args.query)
   if (records.length === 0) {
     return textResult(filtered ? 'No drafts matched.' : 'The Drafts folder is empty.')

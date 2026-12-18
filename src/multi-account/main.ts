@@ -4,7 +4,17 @@ const { readFile } = await import('node:fs/promises')
 const { createGateway } = await import('./gateway.ts')
 const { listen } = await import('../self-hosted/listen.ts')
 const config = JSON.parse(await readFile(process.env.MCP_ACCOUNTS_FILE ?? '', 'utf8'))
-const gateway = createGateway(config)
+const { auditDirectory } = await import('./audit.ts')
+const directory = process.env.MCP_AUDIT_DIR
+const gateway = createGateway(
+  config,
+  directory
+    ? {
+        write: auditDirectory(directory),
+        trustCloudflare: process.env.MCP_AUDIT_TRUST_CLOUDFLARE === 'true',
+      }
+    : undefined
+)
 const listener = await listen({
   fetch: gateway,
   host: '127.0.0.1',
