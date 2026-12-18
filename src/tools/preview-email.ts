@@ -87,8 +87,8 @@ export interface PreviewEmailDeps {
   links: boolean
   // Capability URL machinery (ADR 0007) reused for cid-inline images.
   mintAttachmentTicket: (input: TicketInput) => string
-  // Image-proxy token for a vetted remote image URL.
-  mintImageToken: (url: string) => string
+  // Present only when the operator enables remote images.
+  mintImageToken?: (url: string) => string
   publicUrl: string
   // A remote image fetched in process with the image proxy's checks, for the
   // preview without links.
@@ -177,7 +177,9 @@ const renderHtml = async (
       return `${deps.publicUrl}/attachments/${ticket}`
     },
     resolveRemote: (url) =>
-      isProxyableImageUrl(url) ? `${deps.publicUrl}/image-proxy/${deps.mintImageToken(url)}` : null,
+      deps.mintImageToken && isProxyableImageUrl(url)
+        ? `${deps.publicUrl}/image-proxy/${deps.mintImageToken(url)}`
+        : null,
   })
   return { html, imagesLeftOut: 0 }
 }
@@ -246,7 +248,7 @@ export const previewEmail = async (deps: PreviewEmailDeps, ctx: PreviewEmailCont
 export const makeLiveDeps = (
   live: JmapLive,
   tickets: TicketStore,
-  images: ImageProxyStore,
+  images: ImageProxyStore | undefined,
   publicUrl: string,
   links: boolean
 ): PreviewEmailDeps => ({
@@ -277,7 +279,7 @@ export const makeLiveDeps = (
   emailGetDetail: async (p) => emailGetDetail({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   mintAttachmentTicket: tickets.mint,
   links,
-  mintImageToken: images.mint,
+  ...(images ? { mintImageToken: images.mint } : {}),
   publicUrl,
   remoteImage: createRemoteImageSource(),
   resolveAccountId: live.resolveAccountId,

@@ -12,5 +12,14 @@
 process.env.MCP_LOG_STDERR = '1'
 process.env.SERVICE_NAME ??= 'mcp-self-hosted'
 
-const { run } = await import('./self-hosted/main.ts')
-await run()
+const args = process.argv.slice(2)
+if (process.env.MCP_ACCOUNTS_FILE && !args.includes('--help') && !args.includes('-h')) {
+  if (args.length > 0) {
+    console.error('Multi-account mode uses MCP_ACCOUNTS_FILE and MCP_PORT. Remove command-line flags.')
+    process.exit(2)
+  }
+  await import('./multi-account/main.ts')
+} else {
+  const { run } = await import('./self-hosted/main.ts')
+  await run()
+}

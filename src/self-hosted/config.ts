@@ -141,6 +141,10 @@ const HELP_SETTINGS: Setting[] = [
   STALWART_PASSWORD,
   STALWART_ALLOW_INSECURE_HTTP,
   {
+    env: 'MCP_ACCOUNTS_FILE',
+    what: 'private JSON configuration path for the read-only multi-account HTTP gateway',
+  },
+  {
     env: 'STALWART_EMAIL',
     flag: '--email',
     what: 'the address to send mail as; default: the login Stalwart reports. Needed when the login is not an email address and the account has several sending identities',
@@ -277,7 +281,7 @@ interface Raw {
 const ON_VALUES = ['1', 'true']
 const OFF_VALUES = ['0', 'false']
 
-const readSwitch = (flag: boolean | string | undefined, variable: string | undefined): boolean | string => {
+export const readSwitch = (flag: boolean | string | undefined, variable: string | undefined): boolean | string => {
   if (flag === true) {
     return true
   }

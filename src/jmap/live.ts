@@ -11,7 +11,7 @@ export interface JmapLive {
   resolveAccountId: (authorization: string) => Promise<string>
 }
 
-export const makeJmapLive = (stalwartUrl: string): JmapLive => {
+export const makeJmapLive = (stalwartUrl: string, validateSession?: (session: JmapSession) => void): JmapLive => {
   // Cache by the Authorization header value (single process) rather than by
   // principal — cheaper than re-deriving the principal from another userinfo
   // call. The JMAP session resource is stable for a mailbox's lifetime.
@@ -23,6 +23,7 @@ export const makeJmapLive = (stalwartUrl: string): JmapLive => {
       return hit
     }
     const session = await fetchSession(stalwartUrl, authorization)
+    validateSession?.(session)
     sessionByAuthorization.set(authorization, session)
     return session
   }

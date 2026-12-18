@@ -169,6 +169,7 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `STALWART_ALLOW_INSECURE_HTTP` | `--allow-insecure-http` | No | off | `1` or `true` allows an `http://` `STALWART_URL` on a host other than loopback, which sends your app password in cleartext. Without it the server refuses to start; with it, it warns on every start |
 | `STALWART_EMAIL` | `--email` | No | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | No | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Security and permissions](#security-and-permissions)) |
+| `MCP_ACCOUNTS_FILE` | none | Optional | | Path to a private JSON file enabling the [read-only multi-account gateway](docs/self-hosted.md#read-only-multi-account-mode) |
 | `MCP_TRANSPORT` | `--transport` | No | `stdio` | `stdio` or `http` (Streamable HTTP) |
 | `MCP_HOST` | `--host` | No | `127.0.0.1` | Where the HTTP listener binds |
 | `MCP_PORT` | `--port` | No | `8080` for http, a free port for stdio | The HTTP listener's port |

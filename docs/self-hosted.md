@@ -115,6 +115,7 @@ list.
 | `STALWART_ALLOW_INSECURE_HTTP` | `--allow-insecure-http` | off | `1` or `true` allows an `http://` `STALWART_URL` on a host other than loopback ([Cleartext Stalwart](#cleartext-stalwart)) |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Access levels](#access-levels)) |
+| `MCP_ACCOUNTS_FILE` | none | unset | Path to a private JSON file enabling the [read-only multi-account gateway](#read-only-multi-account-mode) |
 | `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
 | `MCP_HOST` | `--host` | `127.0.0.1` | Where the HTTP listener binds |
 | `MCP_PORT` | `--port` | `8080` for http; a free port for stdio | The HTTP listener's port |
@@ -138,6 +139,48 @@ in each link is its credential, as on the hosted server.
 An invalid `MCP_LINKS`, an `MCP_SHARED_DIR` that is not an existing writable
 directory, or `MCP_CLIENT_SHARED_DIR` without `MCP_SHARED_DIR` stops the
 start with exit code 2, naming the setting, also when no account is set.
+
+### Read-only multi-account mode
+
+Set `MCP_ACCOUNTS_FILE` to the path of a private JSON configuration file to
+start the read-only, multi-account HTTP gateway. For example:
+
+```json
+{
+  "authToken": "REPLACE_WITH_RANDOM_TOKEN",
+  "publicUrl": "https://mcp.example.com",
+  "backends": {
+    "work": "https://mail.example.com",
+    "personal": "https://personal.example.com"
+  },
+  "accounts": [
+    {
+      "address": "alice@example.com",
+      "username": "alice@example.com",
+      "password": "REPLACE_WITH_APP_PASSWORD",
+      "backend": "work"
+    }
+  ]
+}
+```
+
+Choose backend names made of letters, digits, underscores or hyphens.
+Use HTTPS for the public origin and the JMAP servers. Loopback also permits
+HTTP. The [cleartext override](#cleartext-stalwart) applies to all configured
+mail servers. A single bearer grants access to every listed account.
+Keep this file readable only by the service user. Start it with
+`MCP_ACCOUNTS_FILE=/path/to/accounts.json MCP_PORT=18767 bun run start:self-hosted`.
+The gateway binds to loopback on port 18767 by default and requires the
+configured bearer token at `/mcp`. Terminate HTTPS at a trusted reverse proxy
+and use its external base URL as `publicUrl`. Give each account a dedicated
+read-only app password where its provider supports one.
+
+Use `list_accounts` to discover available addresses. Each of the eight mail
+read tools requires an explicit `account` parameter. Message and blob IDs
+are scoped to the selected mailbox. Attachment and message download links
+also carry the backend path, so the proxy must forward requests to
+`/work/attachments/…` and `/personal/attachments/…`. Remote image loading is
+disabled, and the gateway exposes no mail, calendar or contact mutation tools.
 
 ### Cleartext Stalwart
 

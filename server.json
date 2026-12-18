@@ -67,6 +67,13 @@
           "isSecret": false
         },
         {
+          "name": "MCP_ACCOUNTS_FILE",
+          "description": "Path to a private JSON file enabling the read-only multi-account HTTP gateway",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "MCP_TRANSPORT",
           "description": "Leave unset (stdio) when a client starts the server; http serves Streamable HTTP at /mcp when you run it yourself as a service",
           "format": "string",
