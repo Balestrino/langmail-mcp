@@ -177,6 +177,7 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `MCP_SHARED_DIR` | `--shared-dir` | No | | A folder you share with the server, as the server sees it: `download_attachment`, `download_email` and `download_files` save files there instead of making links. It must exist and be writable |
 | `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | No | `MCP_SHARED_DIR` | The same folder as your computer sees it, such as the host side of a container mount; the tools answer with paths under it |
 | `MCP_AUTH_TOKEN` | none | With `http` | | The bearer every `/mcp` request must carry |
+| `MCP_ALLOW_REMOTE_IMAGES` | none | No | off | Set to `true` to fetch remote email images through the proxy |
 | `LOG_LEVEL` | none | No | `info` | `fatal`, `error`, `warn`, `info`, `debug` or `trace`; logs go to stderr |
 | `SERVICE_NAME` | none | No | `mcp-self-hosted` | The `service` field on every log line |
 | `NODE_ENV` | none | No | | `production` turns on the three Better Stack settings below; otherwise they are ignored |
@@ -235,10 +236,9 @@ loopback too, and answers 401 to a request without it. The links the server
 creates for attachments and images carry an unguessable token each.
 
 **What leaves your computer.** No telemetry by default: the server talks to
-`STALWART_URL` and nothing else. Two tools reach other hosts: the page
-`preview_email` renders loads a message's remote images through the server's
-image proxy, and `unsubscribe_from_list` sends the sender's one-click
-unsubscribe request. Logs and errors leave the machine only when you set
+`STALWART_URL` by default. `unsubscribe_from_list` sends the sender's one-click
+unsubscribe request. With `MCP_ALLOW_REMOTE_IMAGES=true`, `preview_email` also
+loads remote images through the proxy; image servers can observe those requests. Logs and errors leave the machine only when you set
 `NODE_ENV=production` together with `BETTERSTACK_SOURCE_TOKEN` (logs) or
 `BETTERSTACK_ERRORS_DSN` (errors).
 

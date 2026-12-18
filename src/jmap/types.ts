@@ -13,6 +13,7 @@ export interface JmapSession {
   // RFC 8620 §6.1 URI template ({accountId}) for uploading blob bytes —
   // Sieve script content is uploaded through this before SieveScript/set.
   uploadUrl: string
+  username?: string
 }
 
 export interface JmapRequest {

@@ -138,6 +138,7 @@ import { buildInstructions } from './instructions.ts'
 import { instrumentToolLogging } from './tool-logging.ts'
 
 export interface McpHandlerConfig {
+  allowRemoteImages?: boolean
   // Whether the server offers booking pages to the account behind a
   // credential (booking-common.ts). createMcpHandler asks it per request and
   // offers the booking tools only on a yes; left out, they are never offered.
@@ -150,8 +151,7 @@ export interface McpHandlerConfig {
   // undefined without Auth's internal endpoints, which leaves the four domain
   // tools out and sends from the login address when no sender is named.
   customDomains?: CustomDomainStore
-  // Shared with the /image-proxy/:token route: preview_email mints, the
-  // route redeems.
+  // Shared with /image-proxy/:token. Only used to mint links when enabled.
   imageTokens: ImageProxyStore
   // False when nothing serves the links the tools mint (self-hosted
   // MCP_LINKS off): the tools that would return one say so instead. True
@@ -215,7 +215,13 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
   const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl, links)
   const unsubscribeDeps = makeUnsubscribeDeps(jmapLive)
-  const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl, links)
+  const previewEmailDeps = makePreviewEmailDeps(
+    jmapLive,
+    cfg.tickets,
+    cfg.allowRemoteImages ? cfg.imageTokens : undefined,
+    cfg.publicUrl,
+    links
+  )
   // CalDAV tools discover against the same Stalwart base; tsdav follows
   // /.well-known/caldav to /dav/cal.
   const caldavCfg = { serverUrl: cfg.stalwartUrl }

@@ -119,6 +119,7 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   const bookingAvailable = makeBookingAvailability(jmapLive)
   const mcpConfig: McpHandlerConfig = {
     bookingAvailable,
+    allowRemoteImages: opts.env.MCP_ALLOW_REMOTE_IMAGES === 'true',
     imageTokens,
     links: config.links,
     live: jmapLive,

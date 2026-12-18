@@ -3,6 +3,12 @@ import { describe, expect, mock, test } from 'bun:test'
 import { bearerAuthorization, fetchSession, JmapError } from './session.ts'
 
 const STALWART = 'https://mail.example.com'
+const SESSION = {
+  apiUrl: `${STALWART}/jmap/`,
+  downloadUrl: `${STALWART}/jmap/download/{accountId}/{blobId}/{name}?accept={type}`,
+  primaryAccounts: { 'urn:ietf:params:jmap:mail': 'acct-1' },
+  uploadUrl: `${STALWART}/jmap/upload/{accountId}/`,
+}
 
 const withFetch = <T>(
   impl: (url: string, init?: RequestInit) => Promise<Response>,
@@ -75,4 +81,37 @@ describe('fetchSession', () => {
       expect((err as JmapError).status).toBe(401)
     })
   })
+
+  test('follows a same-origin discovery redirect with authorization', async () => {
+    const fetchImpl = mock((url: string, init?: RequestInit) => {
+      expect(init?.headers).toEqual({ authorization: 'Bearer tok' })
+      expect(init?.redirect).toBe('manual')
+      return Promise.resolve(
+        url.endsWith('/.well-known/jmap') ? Response.redirect(`${STALWART}/jmap/session`, 307) : Response.json(SESSION)
+      )
+    })
+    expect(await withFetch(fetchImpl, () => fetchSession(STALWART, 'Bearer tok'))).toEqual(SESSION)
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      `${STALWART}/.well-known/jmap`,
+      `${STALWART}/jmap/session`,
+    ])
+  })
+
+  test('rejects an off-origin discovery redirect before making a second request', async () => {
+    const fetchImpl = mock(() => Promise.resolve(Response.redirect('https://unrelated.example/session', 307)))
+    await expect(withFetch(fetchImpl, () => fetchSession(STALWART, 'Bearer tok'))).rejects.toThrow('configured origin')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  for (const key of ['apiUrl', 'downloadUrl', 'uploadUrl'] as const) {
+    test(`rejects an advertised ${key} on a different origin`, async () => {
+      const session = { ...SESSION, [key]: SESSION[key].replace(STALWART, `${STALWART}:8443`) }
+      await expect(
+        withFetch(
+          () => Promise.resolve(Response.json(session)),
+          () => fetchSession(STALWART, 'Bearer tok')
+        )
+      ).rejects.toThrow(`JMAP ${key} must be an absolute URL`)
+    })
+  }
 })

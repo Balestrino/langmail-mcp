@@ -75,7 +75,7 @@ describe('downloadAttachment', () => {
     const txt = result.content[0]?.text ?? ''
     expect(result.isError).toBeUndefined()
     expect(txt).toContain('invoice-2026-06.pdf (application/pdf, 182.4 KB)')
-    expect(txt).toContain('expires in 24 hours')
+    expect(txt).toContain('expires in 15 minutes')
     expect(txt).toContain(`${PUBLIC}/attachments/tok3n`)
     expect(txt).toContain("curl -sS -o 'invoice-2026-06.pdf'")
     // The ticket binds the canonical server-side name/type, not client input.
@@ -402,7 +402,7 @@ describe('registerDownloadAttachment', () => {
     expect(config?.title).toBe('Download attachment')
     // The description steers the agent away from pulling bytes into context.
     expect(config?.description).toContain('never the file content')
-    expect(config?.description).toContain('expires after 24 hours')
+    expect(config?.description).toContain('expires after 15 minutes')
   })
 
   test('parses the args and delegates with a bearer built from the current token', async () => {

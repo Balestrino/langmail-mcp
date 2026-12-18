@@ -24,7 +24,7 @@ Returns a short-lived HTTPS download URL for a single attachment, identified by 
 
 ```text Result
 invoice-2026-06.pdf (application/pdf, 182.4 KB)
-Download URL (expires in 24 hours):
+Download URL (expires in 15 minutes):
 https://mcp.langmail.me/attachments/3K9c…Qw
 
 Save it straight to a file, e.g.:
@@ -35,7 +35,7 @@ Do not fetch this URL into the conversation — the file may be large.
 ## How the URL works
 
 - The URL is a single-blob capability: an unguessable 256-bit token bound server-side to the granting user's session and exactly one attachment. No bearer token is needed (or accepted) to fetch it — the token *is* the credential, like a presigned URL.
-- It expires after **24 hours** and is reusable within that window (retries are fine). After expiry — or a server restart, or once the session's access token lapses — the URL returns a `404`/error; call the tool again for a fresh one.
+- It expires after **15 minutes** and is reusable within that window (retries are fine). After expiry — or a server restart, or once the session's access token lapses — the URL returns a `404`/error; call the tool again for a fresh one.
 - `GET` on the URL streams the file with its correct `Content-Type` and a `Content-Disposition` filename; there is no size cap.
 - The filename and media type in the result come from the message itself, not from client input.
 

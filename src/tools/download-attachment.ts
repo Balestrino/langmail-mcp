@@ -8,7 +8,7 @@
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { TICKET_TTL_HOURS, type TicketInput, type TicketStore } from '../attachments/tickets.ts'
+import { DOWNLOAD_TICKET_TTL_MINUTES, type TicketInput, type TicketStore } from '../attachments/tickets.ts'
 import {
   bearerAuthorization,
   type EmailDetailRecord,
@@ -100,7 +100,7 @@ export const downloadAttachment = async (
 
   return textResult(
     `${name} (${type}, ${formatSize(part.size ?? 0)})\n` +
-      `Download URL (expires in ${TICKET_TTL_HOURS} hours):\n` +
+      `Download URL (expires in ${DOWNLOAD_TICKET_TTL_MINUTES} minutes):\n` +
       `${url}\n\n` +
       'Save it straight to a file, e.g.:\n' +
       `  curl -sS -o '${shellSafeFilename(name, 'attachment')}' '${url}'\n` +
@@ -129,7 +129,7 @@ const LINK_DESCRIPTION =
   'plus an HTTPS URL — never the file content. Save the file to disk ' +
   "out-of-band, e.g. `curl -sS -o '<filename>' '<url>'`; do not fetch " +
   'the URL into the conversation, the file may be large. The URL ' +
-  `expires after ${TICKET_TTL_HOURS} hours — re-call this tool for a fresh one. ` +
+  `expires after ${DOWNLOAD_TICKET_TTL_MINUTES} minutes — re-call this tool for a fresh one. ` +
   'For the whole message as an .eml file use download_email instead; to keep attachments in the ' +
   "user's file storage use save_attachments."
 

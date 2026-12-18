@@ -18,7 +18,7 @@ import { z } from 'zod'
 
 import { type TicketInput, type TicketStore } from '../attachments/tickets.ts'
 import { createRemoteImageSource, type EmbedSources, embedEmailImages } from '../email-render/embed-images.ts'
-import { type ImageProxyStore, isProxyableImageUrl } from '../email-render/image-proxy.ts'
+import { type ImageProxyStore, isProxyableImageUrl, isRasterImageType } from '../email-render/image-proxy.ts'
 import { EMAIL_VIEWER_RESOURCE_URI, PREVIEW_META_KEY } from '../email-render/meta.ts'
 import { sanitizeEmailHtml } from '../email-render/sanitize.ts'
 import {
@@ -87,12 +87,12 @@ export interface PreviewEmailDeps {
   links: boolean
   // Capability URL machinery (ADR 0007) reused for cid-inline images.
   mintAttachmentTicket: (input: TicketInput) => string
-  // Image-proxy token for a vetted remote image URL.
-  mintImageToken: (url: string) => string
+  // Present only when the operator enables remote images.
+  mintImageToken?: (url: string) => string
   publicUrl: string
   // A remote image fetched in process with the image proxy's checks, for the
   // preview without links.
-  remoteImage: EmbedSources['remote']
+  remoteImage?: EmbedSources['remote']
   resolveAccountId: (authorization: string) => Promise<string>
 }
 
@@ -159,25 +159,28 @@ const renderHtml = async (
         const { bytes, more } = await deps.downloadImagePart({ ...p, blobId: part.blobId, limit, signal })
         return more ? null : { bytes, type }
       },
-      remote: deps.remoteImage,
+      remote: deps.remoteImage ?? (() => Promise.resolve(null)),
     })
   }
   const html = sanitizeEmailHtml(rawHtml, {
     resolveCid: (cid) => {
       const part = inlinePart(cid)
-      if (!part?.blobId) {
+      if (!(part?.blobId && part.type && isRasterImageType(part.type))) {
         return null
       }
       const ticket = deps.mintAttachmentTicket({
         ...p,
         blobId: part.blobId,
+        ...(isInlinePart(part) ? { inlineImage: true } : {}),
         name: part.name ?? 'inline',
-        type: part.type ?? 'application/octet-stream',
+        type: part.type,
       })
       return `${deps.publicUrl}/attachments/${ticket}`
     },
     resolveRemote: (url) =>
-      isProxyableImageUrl(url) ? `${deps.publicUrl}/image-proxy/${deps.mintImageToken(url)}` : null,
+      deps.mintImageToken && isProxyableImageUrl(url)
+        ? `${deps.publicUrl}/image-proxy/${deps.mintImageToken(url)}`
+        : null,
   })
   return { html, imagesLeftOut: 0 }
 }
@@ -226,7 +229,13 @@ export const previewEmail = async (deps: PreviewEmailDeps, ctx: PreviewEmailCont
   }
 
   return {
-    _meta: { [PREVIEW_META_KEY]: { html, renderSource } },
+    _meta: {
+      [PREVIEW_META_KEY]: {
+        html,
+        ...(deps.links ? { imageOrigin: new URL(deps.publicUrl).origin } : {}),
+        renderSource,
+      },
+    },
     content: [
       {
         text:
@@ -246,7 +255,7 @@ export const previewEmail = async (deps: PreviewEmailDeps, ctx: PreviewEmailCont
 export const makeLiveDeps = (
   live: JmapLive,
   tickets: TicketStore,
-  images: ImageProxyStore,
+  images: ImageProxyStore | undefined,
   publicUrl: string,
   links: boolean
 ): PreviewEmailDeps => ({
@@ -277,9 +286,9 @@ export const makeLiveDeps = (
   emailGetDetail: async (p) => emailGetDetail({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   mintAttachmentTicket: tickets.mint,
   links,
-  mintImageToken: images.mint,
+  ...(images ? { mintImageToken: images.mint } : {}),
   publicUrl,
-  remoteImage: createRemoteImageSource(),
+  ...(images ? { remoteImage: createRemoteImageSource() } : {}),
   resolveAccountId: live.resolveAccountId,
 })
 

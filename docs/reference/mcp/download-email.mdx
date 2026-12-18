@@ -22,7 +22,7 @@ The tool result is the filename, size and a URL — **never the message content*
 
 ```text Result
 Your invoice for June.eml (message/rfc822, 48.2 KB)
-Download URL (expires in 24 hours):
+Download URL (expires in 15 minutes):
 https://mcp.langmail.me/attachments/3K9c…Qw
 
 Save it straight to a file, e.g.:
@@ -32,7 +32,7 @@ Do not fetch this URL into the conversation — the message source includes ever
 
 ## How the URL works
 
-- The URL works exactly like the one [`download_attachment`](/reference/mcp/download-attachment#how-the-url-works) mints: an unguessable token bound server-side to the granting user's session and this one message, no bearer needed, reusable for **24 hours**.
+- The URL works exactly like the one [`download_attachment`](/reference/mcp/download-attachment#how-the-url-works) mints: an unguessable token bound server-side to the granting user's session and this one message, no bearer needed, reusable for **15 minutes**.
 - `GET` on the URL streams the source as `message/rfc822` with a `Content-Disposition` filename; there is no size cap.
 - The filename is the message's subject (or its id when the subject is empty), with quotes, slashes and control characters replaced by `_`, capped at 200 bytes (UTF-8), plus `.eml`.
 - Only single messages: to save a whole conversation, call the tool once per message id from `get_thread`.

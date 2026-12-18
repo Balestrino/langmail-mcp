@@ -123,6 +123,7 @@ list.
 | `MCP_SHARED_DIR` | `--shared-dir` | unset | A folder the user shares with the server, as the server sees it; it must exist and be writable |
 | `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | `MCP_SHARED_DIR` | The same folder as the user's computer sees it; needs `MCP_SHARED_DIR` |
 | `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
+| `MCP_ALLOW_REMOTE_IMAGES` | none | off | Set to `true` to load remote email images through the proxy. The image host can observe these requests |
 
 `http` refuses to start without `MCP_AUTH_TOKEN`, on loopback too: a web page
 in the user's browser can reach a local port. A request without
@@ -134,6 +135,8 @@ with `MCP_LINKS=off`), for the links
 `download_attachment`, `download_email`, `upload_attachments` and
 `preview_email` mint (`/attachments/…`, `/image-proxy/…`). The unguessable token
 in each link is its credential, as on the hosted server.
+Attachment and full-message download links expire after 15 minutes. Inline
+raster images in previews have a separate 24-hour lifetime.
 
 An invalid `MCP_LINKS`, an `MCP_SHARED_DIR` that is not an existing writable
 directory, or `MCP_CLIENT_SHARED_DIR` without `MCP_SHARED_DIR` stops the
@@ -176,8 +179,8 @@ container without a published port is not. Two settings change that:
   says nothing was uploaded and names `MCP_LINKS`, with or without a folder,
   since the folder takes no uploads yet
   (https://github.com/langmail/langmail-mcp/issues/197); `replace_file` with
-  `text` still works. `preview_email` fetches the message's images itself and puts
-  them into the preview as `data:` images, within size and time limits, and
+  `text` still works. `preview_email` fetches inline images and, when explicitly
+  enabled, remote images, and puts them into the preview as `data:` images, within size and time limits, and
   says how many it left out (`docs/reference/mcp/preview-email.mdx`). `MCP_LINKS=auto` is
   on only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`,
   `localhost`) or `MCP_PUBLIC_URL` is set.
@@ -232,8 +235,8 @@ The decisions and the options rejected are on
 - The server asks Stalwart for the JMAP session once. Rejected credentials
   stop the start with the URL and username Stalwart rejected. So does a
   session whose API, download or upload URL is on another origin than
-  `STALWART_URL`: the tools call those URLs as advertised, so the two must
-  agree.
+  `STALWART_URL`. Every discovery checks their origin, including scheme and
+  port, and JMAP requests follow redirects within that origin only.
 - The sending identity is picked by `STALWART_EMAIL`, else by the login
   Stalwart reports for the session, falling back to the account's only
   identity (`src/tools/draft-common.ts`). `reply_to_message` and
@@ -291,13 +294,10 @@ CalDAV and the attachment and upload routes alike. A hosted client
 cannot reach the pass-through: its bearer is validated at Better Auth's
 userinfo first, which rejects `Basic …`.
 
-The process makes requests to `STALWART_URL` only: no Better Auth, no Auth
-service, no `langmail.me` default. `src/self-hosted/self-hosted.test.ts`
-records every `fetch` the server makes through startup, a mail search and a
-contact search to show it; CalDAV goes through the same `fetch`. Two tools reach other hosts on the
-user's request, as they do hosted: `preview_email` fetches a message's remote
-images through the image proxy, and `unsubscribe_from_list` sends a sender's
-one-click unsubscribe request.
+Startup and mailbox access use the configured `STALWART_URL`. The
+`unsubscribe_from_list` tool can reach the sender's one-click unsubscribe
+endpoint. When `MCP_ALLOW_REMOTE_IMAGES=true`, rendering a `preview_email`
+result also causes the image proxy to reach the message's remote image hosts.
 
 ## What the mode leaves out
 

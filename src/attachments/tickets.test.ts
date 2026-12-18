@@ -19,7 +19,7 @@ describe('ticket store', () => {
     const token = store.mint(INPUT)
     const ticket = store.lookup(token)
     expect(ticket).toMatchObject(INPUT)
-    expect(ticket?.expiresAt).toBe(1000 + 24 * 60 * 60 * 1000)
+    expect(ticket?.expiresAt).toBe(1000 + 15 * 60 * 1000)
   })
 
   test('tokens are base64url, 256-bit, and unique', () => {
@@ -38,6 +38,16 @@ describe('ticket store', () => {
     now = 14 * 60 * 1000
     expect(store.lookup(token)).not.toBeNull()
     // Reusable: a second lookup within the window still hits.
+    expect(store.lookup(token)).not.toBeNull()
+    now = 15 * 60 * 1000
+    expect(store.lookup(token)).toBeNull()
+  })
+
+  test('an inline image ticket survives the download window and expires after a day', () => {
+    let now = 0
+    const store = createTicketStore(() => now)
+    const token = store.mint({ ...INPUT, inlineImage: true, name: 'qr.png', type: 'image/png' })
+    now = 15 * 60 * 1000
     expect(store.lookup(token)).not.toBeNull()
     now = 24 * 60 * 60 * 1000
     expect(store.lookup(token)).toBeNull()

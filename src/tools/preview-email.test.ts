@@ -38,9 +38,7 @@ const makeDeps = (email: EmailDetailRecord | undefined, html: string): PreviewEm
   mintAttachmentTicket: mock(() => 'att-tok'),
   downloadImagePart: mock(() => Promise.resolve({ bytes: PNG, more: false })),
   links: true,
-  mintImageToken: mock(() => 'img-tok'),
   publicUrl: PUBLIC,
-  remoteImage: mock(() => Promise.resolve({ bytes: PNG, type: 'image/png' })),
   resolveAccountId: mock(() => Promise.resolve('acct')),
 })
 
@@ -70,13 +68,45 @@ describe('previewEmail', () => {
     expect(out.content[0]?.text ?? '').not.toContain('<table')
     expect(html).not.toContain('script')
     expect(html).toContain(`src="${PUBLIC}/attachments/att-tok"`)
-    expect(html).toContain(`src="${PUBLIC}/image-proxy/img-tok"`)
+    expect(html).not.toContain('/image-proxy/')
     expect(html).not.toContain('cdn.cinema.example.com')
   })
 
   test('mints the cid ticket with the part identity from the message', async () => {
     const deps = makeDeps(ticketEmail, HTML)
     await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(deps.mintAttachmentTicket).toHaveBeenCalledWith({
+      accountId: 'acct',
+      authorization: 'Bearer tok',
+      blobId: 'Gqr',
+      inlineImage: true,
+      name: 'qr.png',
+      type: 'image/png',
+    })
+  })
+
+  test('proxies remote images only when enabled', async () => {
+    const deps = { ...makeDeps(ticketEmail, HTML), mintImageToken: mock(() => 'img-tok') }
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    const meta = out._meta as Record<string, { html: string }>
+    expect(meta[PREVIEW_META_KEY]?.html).toContain(`src="${PUBLIC}/image-proxy/img-tok"`)
+    expect(deps.mintImageToken).toHaveBeenCalledTimes(1)
+  })
+
+  test('drops non-raster CID parts before minting an inline ticket', async () => {
+    const attachments = ticketEmail.attachments?.map((part) => ({ ...part, type: 'image/svg+xml' }))
+    const deps = makeDeps({ ...ticketEmail, attachments }, HTML)
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    const meta = out._meta as Record<string, { html: string }>
+    expect(meta[PREVIEW_META_KEY]?.html).not.toContain('/attachments/')
+    expect(deps.mintAttachmentTicket).not.toHaveBeenCalled()
+  })
+
+  test('renders a CID marked as an attachment using the regular download lifetime', async () => {
+    const attachments = ticketEmail.attachments?.map((part) => ({ ...part, disposition: 'attachment' }))
+    const deps = makeDeps({ ...ticketEmail, attachments }, HTML)
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(out.structuredContent).toHaveProperty('attachmentCount', 1)
     expect(deps.mintAttachmentTicket).toHaveBeenCalledWith({
       accountId: 'acct',
       authorization: 'Bearer tok',
@@ -125,6 +155,8 @@ describe('previewEmail without links', () => {
   const noLinks = (email: EmailDetailRecord, html: string): PreviewEmailDeps => ({
     ...makeDeps(email, html),
     links: false,
+    mintImageToken: mock(() => 'img-tok'),
+    remoteImage: mock(() => Promise.resolve({ bytes: PNG, type: 'image/png' })),
   })
 
   test('embeds the inline and remote images as data: images, with no server URL', async () => {
@@ -146,6 +178,15 @@ describe('previewEmail without links', () => {
     )
     expect(out.structuredContent).toMatchObject({ imagesLeftOut: 0 })
     expect(out.content[0]?.text).toContain('0 of its images were left out')
+  })
+
+  test('does not fetch remote images without opt-in even when links are off', async () => {
+    const deps = { ...makeDeps(ticketEmail, HTML), links: false }
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    const html = (out._meta as Record<string, { html: string }>)[PREVIEW_META_KEY]?.html ?? ''
+    expect(html.split(`src="${PNG_DATA_URI}"`).length - 1).toBe(1)
+    expect(html).not.toContain('cdn.cinema.example.com')
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 1 })
   })
 
   test('counts an inline image over the cap, without downloading it, and says so', async () => {

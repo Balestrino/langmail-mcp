@@ -359,7 +359,7 @@ describe('self-hosted startup checks', () => {
         env: env({ STALWART_URL: `http://127.0.0.1:${elsewhere.port}` }),
       })
       assert.equal(result.ok, false)
-      assert.ok((result.ok ? '' : result.message).includes('https://mail.example.com/jmap/'))
+      assert.ok((result.ok ? '' : result.message).includes('JMAP apiUrl must be an absolute URL'))
     } finally {
       await elsewhere.stop()
     }

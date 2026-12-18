@@ -96,11 +96,16 @@ export const createAttachmentDownload = (live: JmapLive, tickets: TicketStore): 
       return new Response('upstream error\n', { status: 502 })
     }
 
+    const inlineImage = 'inlineImage' in ticket && ticket.inlineImage
     const headers = new Headers({
       'cache-control': 'no-store',
       'content-disposition': contentDisposition(ticket.name),
-      'content-type': upstream.headers.get('content-type') ?? ticket.type,
+      'content-type': inlineImage ? ticket.type : (upstream.headers.get('content-type') ?? ticket.type),
+      'x-content-type-options': 'nosniff',
     })
+    if (inlineImage) {
+      headers.set('content-security-policy', "sandbox; default-src 'none'")
+    }
     const contentLength = upstream.headers.get('content-length')
     if (contentLength) {
       headers.set('content-length', contentLength)

@@ -178,6 +178,10 @@ const HELP_SETTINGS: Setting[] = [
     what: "the same folder as the user's computer sees it, such as the host side of a container mount; default MCP_SHARED_DIR. The tools answer with paths under it",
   },
   MCP_AUTH_TOKEN,
+  {
+    env: 'MCP_ALLOW_REMOTE_IMAGES',
+    what: 'set to true to fetch remote email images through the proxy (off by default)',
+  },
   { env: 'LOG_LEVEL', what: 'fatal, error, warn, info (default), debug or trace; logs go to stderr' },
   { env: 'NODE_ENV', what: 'production turns on the Better Stack settings below; otherwise nothing is sent' },
   { env: 'BETTERSTACK_SOURCE_TOKEN', secret: true, what: 'ships logs to Better Stack' },

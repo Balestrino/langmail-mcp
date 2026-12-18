@@ -128,6 +128,15 @@
           "isSecret": true
         },
         {
+          "name": "MCP_ALLOW_REMOTE_IMAGES",
+          "description": "Set to true to fetch remote email images through the proxy (off by default)",
+          "format": "string",
+          "default": "false",
+          "choices": ["false", "true"],
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "LOG_LEVEL",
           "description": "How much is logged to stderr",
           "format": "string",
