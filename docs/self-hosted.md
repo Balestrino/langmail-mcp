@@ -180,6 +180,22 @@ also carry the backend path, so the proxy must forward requests to
 `/native/attachments/…` and `/legacy/attachments/…`. Remote image loading is
 disabled, and the gateway exposes no mail, calendar or contact mutation tools.
 
+#### Individual client credentials
+
+Replace `authToken` with a nonempty `clients` array. Give each client a
+distinct `id` (lowercase letters, digits, underscores or hyphens, beginning
+with a letter, up to 63 characters), a `sha256` field containing the lowercase
+hex digest of its bearer token, and optionally an `expiresAt` UTC timestamp
+such as `2030-01-01T00:00:00Z`. Generate a separate random 32-byte token per
+client, encode it as hex and hash the exact encoded string without a newline.
+Configure the client with the original token. Restart the gateway after
+changing the file. Removing one entry revokes its token on restart.
+
+The audit field `clientId` identifies the authenticated credential. A shared
+`authToken` is labeled `shared`. Unauthenticated requests have no client ID.
+Download URLs authenticate by ticket. Their `issuedByClient` identifies the
+credential that requested the link. Anyone holding the URL can redeem it.
+
 #### Optional multi-account audit log
 
 Set `MCP_AUDIT_DIR` to an existing, private directory writable by the gateway.
@@ -190,7 +206,7 @@ append during a request withholds the response and returns HTTP 503.
 
 Each entry records the time, request UUID, operation, status, outcome,
 duration, and a client family inferred from the User-Agent when recognizable.
-The shared token allows every client to use the same mailboxes. Treat the
+Each credential grants access to the configured mailbox list. Treat the
 client hint as unverified. Only enable `MCP_AUDIT_TRUST_CLOUDFLARE=true`
 behind a trusted tunnel that sets CF-Connecting-IP. The address identifies
 the connecting proxy or client and can be supplied by local callers.

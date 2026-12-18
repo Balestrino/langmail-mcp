@@ -18,9 +18,11 @@ interface Access {
 interface AuditEvent extends Access {
   blockedTool?: string
   clientHint: string
+  clientId?: string
   durationMs: number
   httpStatus: number
   ip?: string
+  issuedByClient?: string
   issuedByRequest?: string
   operation: string
   outcome: 'success' | 'denied' | 'error'
@@ -65,6 +67,13 @@ export const auditFolder = (folder: string, folderId: string) => {
   }
 }
 
+export const auditClient = (id: string) => {
+  const event = current.getStore()
+  if (event) {
+    event.clientId = id
+  }
+}
+
 export const auditOperation = (
   operation: string,
   account?: { address: string; backend: string },
@@ -84,7 +93,7 @@ export const auditOperation = (
 // Keep the link to the issuing request only as long as the ticket lives.
 // The access log never receives a token, credential, filename or URL.
 export const auditedTickets = (store: TicketStore): TicketStore => {
-  const issued = new WeakMap<Ticket, Access & { issuedByRequest: string }>()
+  const issued = new WeakMap<Ticket, Access & { issuedByRequest: string; issuedByClient?: string }>()
   return {
     mint(input) {
       const token = store.mint(input)
@@ -93,7 +102,7 @@ export const auditedTickets = (store: TicketStore): TicketStore => {
         const ticket = store.lookup(token)
         if (ticket) {
           const { account, backend, messages, requestId } = event
-          issued.set(ticket, { account, backend, messages, issuedByRequest: requestId })
+          issued.set(ticket, { account, backend, messages, issuedByClient: event.clientId, issuedByRequest: requestId })
         }
       }
       return token

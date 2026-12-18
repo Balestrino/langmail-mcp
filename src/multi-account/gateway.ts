@@ -9,7 +9,8 @@ import { makeJmapLive, readBounded } from '../jmap/index.ts'
 import { createMcpHandler } from '../mcp/handler.ts'
 import { basicAuthorization } from '../self-hosted/config.ts'
 import { createSelfHostedRoutes } from '../self-hosted/routes.ts'
-import { type AuditOptions, auditedTickets, auditOperation, withAudit } from './audit.ts'
+import { type AuditOptions, auditClient, auditedTickets, auditOperation, withAudit } from './audit.ts'
+import { type ClientCredential, clientAuthenticator } from './clients.ts'
 
 export interface MailAccount {
   address: string
@@ -20,8 +21,9 @@ export interface MailAccount {
 
 export interface GatewayConfig {
   accounts: MailAccount[]
-  authToken: string
+  authToken?: string
   backends: Record<MailAccount['backend'], string>
+  clients?: ClientCredential[]
   publicUrl: string
 }
 
@@ -63,9 +65,19 @@ const toolError = (id: RpcMessage['id'], message: string): Response =>
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export const createGateway = ({ accounts, authToken, publicUrl, backends }: GatewayConfig, audit?: AuditOptions) => {
+export const createGateway = (
+  { accounts, authToken, clients, publicUrl, backends }: GatewayConfig,
+  audit?: AuditOptions
+) => {
   const first = accounts[0]
-  if (!(authToken && first) || new Set(accounts.map((a) => a.address)).size !== accounts.length) {
+  if (clients !== undefined && authToken !== undefined) {
+    throw new Error('Configure either clients or authToken')
+  }
+  const auth = clients === undefined ? { authToken: authToken ?? '' } : { authenticate: clientAuthenticator(clients) }
+  if (
+    !(first && (clients || (typeof authToken === 'string' && authToken.trim()))) ||
+    new Set(accounts.map((a) => a.address)).size !== accounts.length
+  ) {
     throw new Error('Missing token, empty account list or duplicate account address')
   }
   const backendHandlers = new Map<
@@ -234,7 +246,8 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
     }
   }
 
-  const handle = async (req: Request): Promise<Response> => {
+  const handle = async (req: Request, client: string): Promise<Response> => {
+    auditClient(client)
     if (req.method !== 'POST') {
       return new Response(null, { status: 405, headers: { allow: 'POST' } })
     }
@@ -257,7 +270,7 @@ export const createGateway = ({ accounts, authToken, publicUrl, backends }: Gate
     return dispatch(req, value as RpcMessage)
   }
 
-  const mcpRoutes = createSelfHostedRoutes({ mcp: { authToken, handle } })
+  const mcpRoutes = createSelfHostedRoutes({ mcp: { ...auth, handle } })
   const route = (req: Request): Promise<Response> => {
     const url = new URL(req.url)
     const attachment = ATTACHMENT_PATH.exec(url.pathname)

@@ -2,8 +2,8 @@
 //
 // What the hosted router (handler.ts) has and this one leaves out: OAuth
 // discovery (/.well-known/oauth-*), Better Auth bearer validation, the
-// readiness probe of Better Auth, and the calendar share feeds. /mcp takes one
-// static bearer the operator sets (MCP_AUTH_TOKEN). The ticket routes are the
+// readiness probe of Better Auth, and the calendar share feeds. /mcp requires a
+// bearer validated by the configured server. The ticket routes are the
 // same as hosted: download_attachment, upload_attachments and preview_email
 // mint links under this server's URL, and the unguessable token in the link is
 // the credential. Over stdio only the ticket routes are served, and with
@@ -21,7 +21,9 @@ import { logger } from '../logger/index.ts'
 export interface SelfHostedRoutesConfig {
   // The MCP endpoint and the bearer it requires; absent over stdio, where
   // /mcp answers 404.
-  mcp?: { authToken: string; handle: (req: Request) => Promise<Response> }
+  mcp?: {
+    handle: (req: Request, client: string) => Promise<Response>
+  } & ({ authToken: string } | { authenticate: (token: string) => string | undefined })
   // The ticket routes; absent when no account is configured
   // (unconfigured.ts), where no tool mints a link and they answer 404.
   tickets?: { attachmentDownload: AttachmentDownload; attachmentUpload: AttachmentUpload; imageProxy: ImageProxy }
@@ -50,10 +52,15 @@ export const createSelfHostedRoutes = (cfg: SelfHostedRoutesConfig): ((req: Requ
       return Promise.resolve(notFound())
     }
     const token = BEARER_RE.exec(req.headers.get('authorization') ?? '')?.[1]?.trim()
-    if (!(token && sameSecret(token, cfg.mcp.authToken))) {
+    if (!token) {
       return Promise.resolve(unauthorized())
     }
-    return cfg.mcp.handle(req)
+    const client =
+      'authenticate' in cfg.mcp ? cfg.mcp.authenticate(token) : sameSecret(token, cfg.mcp.authToken) && 'shared'
+    if (!client) {
+      return Promise.resolve(unauthorized())
+    }
+    return cfg.mcp.handle(req, client)
   }
 
   return async (req) => {

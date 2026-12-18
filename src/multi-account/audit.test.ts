@@ -1,7 +1,15 @@
 import { expect, test } from 'bun:test'
 
 import { createTicketStore } from '../attachments/tickets.ts'
-import { type AuditOptions, auditedTickets, auditFolder, auditMessages, auditOperation, withAudit } from './audit.ts'
+import {
+  type AuditOptions,
+  auditClient,
+  auditedTickets,
+  auditFolder,
+  auditMessages,
+  auditOperation,
+  withAudit,
+} from './audit.ts'
 
 type Event = Parameters<AuditOptions['write']>[0]
 test('keeps concurrent mailbox reads isolated and records only selected metadata', async () => {
@@ -46,6 +54,7 @@ test('links a redeemed ticket to its issuer without persisting the ticket or par
   const route = withAudit(
     (req) => {
       if (req.method === 'POST') {
+        auditClient('one')
         auditOperation('download_attachment', { address: 'one@example.com', backend: 'work' })
         auditMessages([{ id: 'msg1' }])
         token = tickets.mint({
@@ -67,6 +76,7 @@ test('links a redeemed ticket to its issuer without persisting the ticket or par
     new Request(`https://mcp.example.com/work/attachments/${token}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } })
   )
   expect(events[1]).toMatchObject({
+    issuedByClient: 'one',
     issuedByRequest: events[0]?.requestId,
     account: 'one@example.com',
     outcome: 'success',
