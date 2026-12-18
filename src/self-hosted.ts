@@ -12,5 +12,9 @@
 process.env.MCP_LOG_STDERR = '1'
 process.env.SERVICE_NAME ??= 'mcp-self-hosted'
 
-const { run } = await import('./self-hosted/main.ts')
-await run()
+if (process.env.MCP_ACCOUNTS_FILE) {
+  await import('./multi-account/main.ts')
+} else {
+  const { run } = await import('./self-hosted/main.ts')
+  await run()
+}

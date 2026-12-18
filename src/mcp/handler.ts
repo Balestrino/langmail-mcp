@@ -153,6 +153,8 @@ export interface McpHandlerConfig {
   customDomains?: CustomDomainStore
   // Shared with /image-proxy/:token. Only used to mint links when enabled.
   imageTokens: ImageProxyStore
+  // The multi-account gateway rewrites JSON-RPC envelopes.
+  jsonResponse?: boolean
   // False when nothing serves the links the tools mint (self-hosted
   // MCP_LINKS off): the tools that would return one say so instead. True
   // when left out.
@@ -496,7 +498,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
 }
 
 export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
-  const serve = serveOverHttp(createMcpServerFactory(cfg))
+  const serve = serveOverHttp(createMcpServerFactory(cfg), cfg.jsonResponse)
   const { bookingAvailable } = cfg
   return async (req, ctx) =>
     serve(req, { ...ctx, booking: bookingAvailable ? await bookingAvailable(ctx.token) : false })
@@ -505,7 +507,8 @@ export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: Au
 // The Streamable HTTP side of createMcpHandler, for a caller that builds its
 // servers itself (self-hosted/unconfigured.ts).
 export const serveOverHttp = (
-  buildServer: (ctx: AuthContext & Pick<ServerContext, 'booking'>) => McpServer
+  buildServer: (ctx: AuthContext & Pick<ServerContext, 'booking'>) => McpServer,
+  jsonResponse = false
 ): ((req: Request, ctx: AuthContext & Pick<ServerContext, 'booking'>) => Promise<Response>) => {
   return async (req, ctx) => {
     const server = buildServer(ctx)
@@ -513,7 +516,7 @@ export const serveOverHttp = (
     // Stateless mode (sessionIdGenerator omitted). Each request stands
     // alone — initialize, tool call, and shutdown happen within the
     // same HTTP exchange. Avoids needing a per-session transport map.
-    const transport = new WebStandardStreamableHTTPServerTransport()
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: jsonResponse })
     await server.connect(transport)
 
     return transport.handleRequest(req, {

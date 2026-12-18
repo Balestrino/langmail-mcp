@@ -142,6 +142,44 @@ An invalid `MCP_LINKS`, an `MCP_SHARED_DIR` that is not an existing writable
 directory, or `MCP_CLIENT_SHARED_DIR` without `MCP_SHARED_DIR` stops the
 start with exit code 2, naming the setting, also when no account is set.
 
+### Multi-account mode (local fork)
+
+Set `MCP_ACCOUNTS_FILE` to the path of a private JSON configuration file to
+start the read-only, multi-account HTTP gateway. For example:
+
+```json
+{
+  "authToken": "REPLACE_WITH_RANDOM_TOKEN",
+  "publicUrl": "https://mcp.example.com",
+  "backends": {
+    "native": "https://mail.example.com",
+    "legacy": "https://proxy.example.com"
+  },
+  "accounts": [
+    {
+      "address": "alice@example.com",
+      "username": "alice@example.com",
+      "password": "REPLACE_WITH_APP_PASSWORD",
+      "backend": "native"
+    }
+  ]
+}
+```
+
+Keep this file readable only by the service user. Start it with
+`MCP_ACCOUNTS_FILE=/path/to/accounts.json MCP_PORT=18767 bun run start:self-hosted`.
+The gateway binds to loopback on port 18767 by default and requires the
+configured bearer token at `/mcp`. Terminate HTTPS at a trusted reverse proxy
+and use its external base URL as `publicUrl`. Give each account a dedicated
+read-only app password where its provider supports one.
+
+Use `list_accounts` to discover available addresses. Each of the eight mail
+read tools requires an explicit `account` parameter. Message and blob IDs
+are scoped to the selected mailbox. Attachment and message download links
+also carry the backend path, so the proxy must forward requests to
+`/native/attachments/…` and `/legacy/attachments/…`. Remote image loading is
+disabled, and the gateway exposes no mail, calendar or contact mutation tools.
+
 ### Cleartext Stalwart
 
 Every request to Stalwart carries the app password in a Basic header, so an
