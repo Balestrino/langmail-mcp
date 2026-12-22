@@ -158,7 +158,11 @@ STALWART_URL=https://mail.example.com STALWART_USERNAME=alice \
 
 ## Configuration
 
-Settings come from the environment or from flags; a flag wins over its
+To read several mailboxes from one connector, follow the
+[read-only multi-account guide](docs/self-hosted.md#read-only-multi-account-mode).
+This mode uses environment variables and a private JSON file. It accepts no startup flags.
+
+Single-account settings come from the environment or from flags. A flag wins over its
 variable. `langmail-mcp --help` lists all but the last two.
 
 | Variable | Flag | Required | Default | Meaning |
@@ -169,15 +173,15 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `STALWART_ALLOW_INSECURE_HTTP` | `--allow-insecure-http` | No | off | `1` or `true` allows an `http://` `STALWART_URL` on a host other than loopback, which sends your app password in cleartext. Without it the server refuses to start; with it, it warns on every start |
 | `STALWART_EMAIL` | `--email` | No | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | No | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Security and permissions](#security-and-permissions)) |
-| `MCP_ACCOUNTS_FILE` | none | Optional | | Path to a private JSON file enabling the [read-only multi-account gateway](docs/self-hosted.md#read-only-multi-account-mode) |
-| `MCP_TRANSPORT` | `--transport` | No | `stdio` | `stdio` or `http` (Streamable HTTP) |
+| `MCP_ACCOUNTS_FILE` | none | No | unset | Path to a private JSON file enabling the [read-only multi-account gateway](docs/self-hosted.md#read-only-multi-account-mode) |
+| `MCP_TRANSPORT` | `--transport` | No | `stdio`, `http` for multi-account | `stdio` or `http` (Streamable HTTP). Multi-account accepts only `http` |
 | `MCP_HOST` | `--host` | No | `127.0.0.1` | Where the HTTP listener binds |
-| `MCP_PORT` | `--port` | No | `8080` for http, a free port for stdio | The HTTP listener's port |
+| `MCP_PORT` | `--port` | No | `8080` for http, a free port for stdio, `18767` for multi-account | The HTTP listener's port |
 | `MCP_PUBLIC_URL` | `--public-url` | No | `http://<host>:<port>`, with `0.0.0.0` or `::` as `127.0.0.1` | Base URL for the attachment and image links the server creates |
 | `MCP_LINKS` | `--links` | No | `on` | `on`, `off` or `auto`: whether the server serves the attachment, upload and image links its tools make. `off` starts no listener over stdio and serves only `/mcp` and `/healthz` over http; `auto` is on only when `MCP_HOST` is not loopback or `MCP_PUBLIC_URL` is set |
 | `MCP_SHARED_DIR` | `--shared-dir` | No | | A folder you share with the server, as the server sees it: `download_attachment`, `download_email` and `download_files` save files there instead of making links. It must exist and be writable |
 | `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | No | `MCP_SHARED_DIR` | The same folder as your computer sees it, such as the host side of a container mount; the tools answer with paths under it |
-| `MCP_AUTH_TOKEN` | none | With `http` | | The bearer every `/mcp` request must carry |
+| `MCP_AUTH_TOKEN` | none | With single-account `http` | | The bearer every `/mcp` request must carry |
 | `LOG_LEVEL` | none | No | `info` | `fatal`, `error`, `warn`, `info`, `debug` or `trace`; logs go to stderr |
 | `SERVICE_NAME` | none | No | `mcp-self-hosted` | The `service` field on every log line |
 | `NODE_ENV` | none | No | | `production` turns on the three Better Stack settings below; otherwise they are ignored |
@@ -231,7 +235,8 @@ or cannot be undone (`destructiveHint`), so a client can ask you before each
 such call. Run at `no-send` or `read-only` when the agent reads mail you do not
 trust and nobody is watching.
 
-**Over the network**, `http` refuses to start without `MCP_AUTH_TOKEN`, on
+**Over the network**, use the JSON file’s `authToken` for multi-account access.
+Single-account `http` refuses to start without `MCP_AUTH_TOKEN`, on
 loopback too, and answers 401 to a request without it. The links the server
 creates for attachments and images carry an unguessable token each.
 

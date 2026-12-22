@@ -15,7 +15,7 @@ process.env.SERVICE_NAME ??= 'mcp-self-hosted'
 const args = process.argv.slice(2)
 if (process.env.MCP_ACCOUNTS_FILE && !args.includes('--help') && !args.includes('-h')) {
   if (args.length > 0) {
-    console.error('Multi-account mode uses MCP_ACCOUNTS_FILE and MCP_PORT. Remove command-line flags.')
+    console.error('Multi-account mode uses environment variables. Remove command-line flags.')
     process.exit(2)
   }
   await import('./multi-account/main.ts')

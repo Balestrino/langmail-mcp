@@ -75,7 +75,7 @@ export type ParseResult =
   | { help?: true; message: string; ok: false }
 
 const DEFAULT_ACCESS: AccessLevel = 'everything'
-const DEFAULT_HOST = '127.0.0.1'
+export const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_HTTP_PORT = 8080
 const TRAILING_SLASHES_RE = /\/+$/u
 
@@ -128,7 +128,7 @@ const USAGE = [
   '         [--email ADDRESS]',
   `         [--access ${ACCESS_LEVELS.join('|')}] [--host HOST] [--port PORT] [--public-url URL]`,
   `         [--links ${LINKS_VALUES.join('|')}] [--shared-dir DIR] [--client-shared-dir DIR]`,
-  'Secrets come from the environment only: STALWART_PASSWORD, and MCP_AUTH_TOKEN for http.',
+  'Single-account secrets come from the environment only: STALWART_PASSWORD, and MCP_AUTH_TOKEN for http.',
   'langmail-mcp --help lists every setting.',
 ].join('\n')
 
@@ -142,7 +142,7 @@ const HELP_SETTINGS: Setting[] = [
   STALWART_ALLOW_INSECURE_HTTP,
   {
     env: 'MCP_ACCOUNTS_FILE',
-    what: 'private JSON configuration path for the read-only multi-account HTTP gateway',
+    what: 'path to a private JSON file for the read-only multi-account gateway (HTTP only, default port 18767, bearer from authToken, no flags)',
   },
   {
     env: 'STALWART_EMAIL',
@@ -154,12 +154,16 @@ const HELP_SETTINGS: Setting[] = [
     flag: '--access',
     what: 'what the agent may do: read-only (read mail, calendars, contacts and rules), no-send (also change the account, but send nothing and reach no one else) or everything (the default). Changing it needs a restart',
   },
-  { env: 'MCP_TRANSPORT', flag: '--transport', what: 'stdio (default) or http (Streamable HTTP)' },
+  {
+    env: 'MCP_TRANSPORT',
+    flag: '--transport',
+    what: 'stdio (single-account default) or http (Streamable HTTP, the only multi-account transport)',
+  },
   { env: 'MCP_HOST', flag: '--host', what: `where the HTTP listener binds; default ${DEFAULT_HOST}` },
   {
     env: 'MCP_PORT',
     flag: '--port',
-    what: `the HTTP listener's port; default ${DEFAULT_HTTP_PORT} for http, a free port for stdio (attachment and image links)`,
+    what: `the HTTP listener's port; default ${DEFAULT_HTTP_PORT} for single-account http, 18767 for multi-account, a free port for stdio (attachment and image links)`,
   },
   {
     env: 'MCP_PUBLIC_URL',
@@ -210,7 +214,7 @@ const nonEmpty = (value: string | undefined): string | undefined => {
 
 const DIGITS_RE = /^\d+$/u
 
-const parsePort = (raw: string): number | undefined => {
+export const parsePort = (raw: string): number | undefined => {
   if (!DIGITS_RE.test(raw)) {
     return undefined
   }

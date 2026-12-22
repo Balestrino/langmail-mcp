@@ -71,24 +71,27 @@ const toolError = (id: RpcMessage['id'], message: string): Response =>
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
+// Only these fixed diagnostics may be printed for a rejected accounts file.
+export class GatewayConfigError extends Error {}
+
 export const createGateway = (input: unknown, allowInsecureHttp = false) => {
   const parsed = gatewayConfig.safeParse(input)
   if (!parsed.success) {
-    throw new Error('Invalid multi-account configuration. Check MCP_ACCOUNTS_FILE.')
+    throw new GatewayConfigError('Invalid multi-account configuration.')
   }
   const { accounts, authToken, publicUrl, backends } = parsed.data
   if (accounts.some((account) => !Object.hasOwn(backends, account.backend))) {
-    throw new Error('Unknown mailbox backend')
+    throw new GatewayConfigError('Unknown mailbox backend')
   }
   if (Object.values(backends).some(isCleartextUrl)) {
     if (!allowInsecureHttp) {
-      throw new Error('Use HTTPS for mail backends or explicitly set STALWART_ALLOW_INSECURE_HTTP=1')
+      throw new GatewayConfigError('Use HTTPS for mail backends or explicitly set STALWART_ALLOW_INSECURE_HTTP=1')
     }
     console.warn('An HTTP mail backend outside loopback will receive credentials in cleartext.')
   }
   const first = accounts[0]
   if (!(authToken && first) || new Set(accounts.map((a) => a.address)).size !== accounts.length) {
-    throw new Error('Missing token, empty account list or duplicate account address')
+    throw new GatewayConfigError('Missing token, empty account list or duplicate account address')
   }
   const backendHandlers = new Map<
     string,
@@ -99,7 +102,9 @@ export const createGateway = (input: unknown, allowInsecureHttp = false) => {
       for (const endpoint of [session.apiUrl, session.downloadUrl, session.uploadUrl]) {
         const target = new URL(endpoint)
         if (target.origin !== new URL(base).origin || target.username || target.password) {
-          throw new Error('JMAP endpoints must use the configured mail server origin')
+          throw new Error(
+            'JMAP endpoints must match the backend origin in MCP_ACCOUNTS_FILE and contain no credentials.'
+          )
         }
       }
     })

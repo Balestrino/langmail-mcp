@@ -102,7 +102,7 @@ The flags are the same as the package's.
 
 ## Settings
 
-Settings come from the shell's environment or from flags; `.env` files are
+Single-account settings come from the shell's environment or from flags; `.env` files are
 not read (`start:self-hosted` runs `bun --no-env-file`). A flag wins over its
 variable. The two secrets have no flag, because a flag shows in the process
 list.
@@ -116,16 +116,16 @@ list.
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Access levels](#access-levels)) |
 | `MCP_ACCOUNTS_FILE` | none | unset | Path to a private JSON file enabling the [read-only multi-account gateway](#read-only-multi-account-mode) |
-| `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
+| `MCP_TRANSPORT` | `--transport` | `stdio`, `http` for multi-account | `stdio` or `http` (Streamable HTTP). Multi-account accepts only `http` |
 | `MCP_HOST` | `--host` | `127.0.0.1` | Where the HTTP listener binds |
-| `MCP_PORT` | `--port` | `8080` for http; a free port for stdio | The HTTP listener's port |
+| `MCP_PORT` | `--port` | `8080` for http, a free port for stdio, `18767` for multi-account | The HTTP listener's port |
 | `MCP_PUBLIC_URL` | `--public-url` | `http://<host>:<port>`, with a wildcard host as `127.0.0.1` | Base URL the attachment and image links are minted under |
 | `MCP_LINKS` | `--links` | `on` | `on`, `off` or `auto`: whether the server serves the links its tools make ([Files without links](#files-without-links)) |
 | `MCP_SHARED_DIR` | `--shared-dir` | unset | A folder the user shares with the server, as the server sees it; it must exist and be writable |
 | `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | `MCP_SHARED_DIR` | The same folder as the user's computer sees it; needs `MCP_SHARED_DIR` |
-| `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
+| `MCP_AUTH_TOKEN` | none | required for single-account http | The bearer every `/mcp` request must carry |
 
-`http` refuses to start without `MCP_AUTH_TOKEN`, on loopback too: a web page
+Single-account `http` refuses to start without `MCP_AUTH_TOKEN`, on loopback too: a web page
 in the user's browser can reach a local port. A request without
 `Authorization: Bearer <MCP_AUTH_TOKEN>` gets 401, and no OAuth discovery
 (`/.well-known/oauth-*`) is served.
@@ -159,6 +159,12 @@ start the read-only, multi-account HTTP gateway. For example:
       "username": "alice@example.com",
       "password": "REPLACE_WITH_APP_PASSWORD",
       "backend": "work"
+    },
+    {
+      "address": "bob@example.org",
+      "username": "bob@example.org",
+      "password": "REPLACE_WITH_ANOTHER_APP_PASSWORD",
+      "backend": "personal"
     }
   ]
 }
@@ -168,19 +174,78 @@ Choose backend names made of letters, digits, underscores or hyphens.
 Use HTTPS for the public origin and the JMAP servers. Loopback also permits
 HTTP. The [cleartext override](#cleartext-stalwart) applies to all configured
 mail servers. A single bearer grants access to every listed account.
-Keep this file readable only by the service user. Start it with
-`MCP_ACCOUNTS_FILE=/path/to/accounts.json MCP_PORT=18767 bun run start:self-hosted`.
-The gateway binds to loopback on port 18767 by default and requires the
-configured bearer token at `/mcp`. Terminate HTTPS at a trusted reverse proxy
-and use its external base URL as `publicUrl`. Give each account a dedicated
-read-only app password where its provider supports one.
+Generate a long random `authToken` and keep this file readable only by the
+service user. Give each account a dedicated read-only app password where its
+provider supports one.
 
-Use `list_accounts` to discover available addresses. Each of the eight mail
-read tools requires an explicit `account` parameter. Message and blob IDs
-are scoped to the selected mailbox. Attachment and message download links
-also carry the backend path, so the proxy must forward requests to
-`/work/attachments/…` and `/personal/attachments/…`. Remote image loading is
-disabled, and the gateway exposes no mail, calendar or contact mutation tools.
+#### Start the gateway
+
+Choose one command. With the npm package, run
+
+```sh
+MCP_ACCOUNTS_FILE=/path/to/accounts.json npx langmail-mcp
+```
+
+From a clone after `bun install`, run
+
+```sh
+MCP_ACCOUNTS_FILE=/path/to/accounts.json bun run start:self-hosted
+```
+
+The gateway listens on `127.0.0.1:18767` by default. Set `MCP_HOST` and
+`MCP_PORT` (1–65535) to change the listener. Leave `MCP_TRANSPORT` unset or
+set it to `http`. Startup flags, `stdio` and invalid settings stop the gateway
+with exit code 2. The JSON file supplies the accounts, bearer and public URL.
+Single-account settings such as `MCP_AUTH_TOKEN`, `MCP_ACCESS` and `MCP_LINKS`
+have no effect here.
+
+With the [self-hosted image](#from-the-image), mount the file read-only at a path
+the container user can read. Set `-e MCP_ACCOUNTS_FILE=/app/accounts.json`
+for a mount at that path. Use `-e MCP_HOST=0.0.0.0 -p 127.0.0.1:18767:18767`
+to reach the gateway from the Docker host. A wildcard bind also makes it
+reachable to other containers on the same network.
+
+#### Configure the proxy and mail servers
+
+Terminate HTTPS at a trusted reverse proxy and use its external origin as
+`publicUrl`. Forward `/mcp` and each backend's download path, such as
+`/work/attachments/…` and `/personal/attachments/…`. Send
+`Authorization: Bearer <authToken>` on every `/mcp` request. Anyone with a
+download link can retrieve its content while the link is valid.
+
+Each backend must match the **scheme, hostname and port** of the API,
+download and upload URLs advertised in its JMAP session. For instance, if
+Stalwart advertises `https://mail.example.com/jmap/`, configure
+`https://mail.example.com` even if the proxy uses `http://127.0.0.1:8080`
+internally. The gateway rejects a mismatched session before using those
+endpoints. Check the server log for an origin error if a mail call fails.
+
+#### Select a mailbox
+
+Call `list_accounts` with `{}`. It returns one line per mailbox, such as
+`alice@example.com (work)` and `bob@example.org (personal)`. Pass the exact
+address as `account` to each of the eight read tools.
+
+| Tools | Purpose |
+|---|---|
+| `search_emails`, `get_email`, `get_thread`, `preview_email` | Find and read messages |
+| `download_email`, `download_attachment` | Get a link to a message or attachment |
+| `list_drafts`, `get_draft` | Read drafts |
+
+To find to-do messages in both accounts, call `search_emails` twice, once
+with each set of arguments.
+
+```json
+{"account": "alice@example.com", "todo": true}
+```
+
+```json
+{"account": "bob@example.org", "todo": true}
+```
+
+Reuse message IDs, blob IDs and cursors only with the account that returned
+them. Missing or unknown addresses are rejected. The gateway disables remote
+images and exposes no write, calendar or contact tools.
 
 ### Cleartext Stalwart
 
